@@ -1,0 +1,77 @@
+name: Deploy Firebase Hosting (Live Game & Legal Pages)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'firebase.json'
+      - '.firebaserc'
+      - '.github/workflows/deploy-firebase-hosting.yml'
+
+jobs:
+  deploy-hosting:
+    name: Deploy to hexa-stack-games.web.app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Firebase service account secret
+        env:
+          FB_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HEXA_STACK_GAMES }}
+        run: |
+          if [ -z "$FB_SA" ]; then
+            echo "::error::Missing GitHub Secret FIREBASE_SERVICE_ACCOUNT_HEXA_STACK_GAMES. Create a key in Firebase Console -> Project settings -> Service accounts -> Generate new private key, then add its full JSON content under GitHub -> Settings -> Secrets and variables -> Actions -> Secrets."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build production bundle & strip debug screenshots
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          npm run build
+          rm -rf dist/assets/aistudio
+
+      - name: Verify legal & compliance pages are in dist/
+        run: |
+          for file in privacy.html ads.html disclaimer.html data-retention.html app-ads.txt manifest.webmanifest; do
+            test -f "dist/$file" || { echo "::error::Missing dist/$file"; exit 1; }
+          done
+          echo "All legal and PWA files verified in dist/."
+
+      - name: Deploy to Firebase Hosting (live)
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HEXA_STACK_GAMES }}
+          projectId: hexa-stack-games
+          channelId: live
+
+      - name: Write Live URLs Summary
+        run: |
+          {
+            echo "### Hexa Flow Live Firebase Hosting URLs"
+            echo ""
+            echo "- **Game:** https://hexa-stack-games.web.app/"
+            echo "- **Privacy Policy:** https://hexa-stack-games.web.app/privacy.html"
+            echo "- **Ads Disclosure:** https://hexa-stack-games.web.app/ads.html"
+            echo "- **Disclaimer & Terms:** https://hexa-stack-games.web.app/disclaimer.html"
+            echo "- **Data Retention & Deletion:** https://hexa-stack-games.web.app/data-retention.html"
+            echo "- **app-ads.txt:** https://hexa-stack-games.web.app/app-ads.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
