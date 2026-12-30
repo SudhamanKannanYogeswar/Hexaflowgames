@@ -29,6 +29,35 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '4kb' }));
 
+  // Baseline security headers (avoid X-Frame-Options: DENY so preview iframe works cleanly)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // Lightweight bounded per-IP limiter for room creation (prevents spam/RAM exhaustion)
+  const createHits = new Map<string, { count: number; resetAt: number }>();
+  const RATE_WINDOW_MS = 60_000;
+  const RATE_MAX_ROOMS = 30;
+  const allowRoomCreate = (ip: string): boolean => {
+    const now = Date.now();
+    if (createHits.size > 2000) {
+      for (const [key, entry] of createHits) {
+        if (entry.resetAt <= now) createHits.delete(key);
+      }
+    }
+    const existing = createHits.get(ip);
+    if (!existing || existing.resetAt <= now) {
+      createHits.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+      return true;
+    }
+    if (existing.count >= RATE_MAX_ROOMS) return false;
+    existing.count += 1;
+    return true;
+  };
+
   const allowedOrigins = new Set<string>([
     'capacitor://localhost',
     'ionic://localhost',
@@ -77,7 +106,12 @@ async function startServer() {
     });
   });
 
-  app.post('/api/rooms', (_req, res) => {
+  app.post('/api/rooms', (req, res) => {
+    const clientIp = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? 'local').split(',')[0].trim();
+    if (!allowRoomCreate(clientIp)) {
+      res.status(429).json({ error: 'rate_limited' });
+      return;
+    }
     const roomCode = coinRush.createRoom();
     res.status(201).json({ roomCode });
   });
@@ -93,7 +127,12 @@ async function startServer() {
     res.json(summary ?? { exists: false, playerCount: 0, phase: 'lobby' });
   });
 
-  app.post('/api/duels', (_req, res) => {
+  app.post('/api/duels', (req, res) => {
+    const clientIp = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? 'local').split(',')[0].trim();
+    if (!allowRoomCreate(clientIp)) {
+      res.status(429).json({ error: 'rate_limited' });
+      return;
+    }
     const roomCode = hexaDuel.createRoom();
     res.status(201).json({ roomCode });
   });
