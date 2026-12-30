@@ -1,0 +1,6 @@
+{
+  "name": "Hexa Flow",
+  "description": "Tactile 3D Hexa Stack and Conveyor Color-Sort puzzle game with procedural PBR themes, spring physics, and synthesized ASMR audio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

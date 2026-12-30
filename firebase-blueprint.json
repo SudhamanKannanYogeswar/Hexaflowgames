@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public, zero-PII best score entry for Classic mode keyed by owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player owning this slot.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayTag": {
+          "type": "string",
+          "description": "Short non-PII arcade tag shown on leaderboards.",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Highest achieved score (0..10000000)."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Highest level associated with the run (1..10000)."
+        },
+        "bestCombo": {
+          "type": "integer",
+          "description": "Best combo multiplier reached in the run (1..500)."
+        },
+        "themeId": {
+          "type": "string",
+          "description": "Theme active during the run.",
+          "enum": ["nordic", "kyoto", "glasshouse", "cyber"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation (request.time)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated when player beats their best (request.time)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayTag",
+        "score",
+        "level",
+        "bestCombo",
+        "themeId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyLeaderboardEntry": {
+      "title": "DailyLeaderboardEntry",
+      "description": "Public, zero-PII best score entry for a UTC Daily Challenge date keyed by owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player owning this slot.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayTag": {
+          "type": "string",
+          "description": "Short non-PII arcade tag shown on leaderboards.",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "UTC date key matching parent path (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Highest achieved daily score (0..10000000)."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Player classic level at time of daily run (1..10000)."
+        },
+        "bestCombo": {
+          "type": "integer",
+          "description": "Best combo multiplier reached in the daily run (1..500)."
+        },
+        "themeId": {
+          "type": "string",
+          "description": "Theme active during the run.",
+          "enum": ["nordic", "kyoto", "glasshouse", "cyber"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation (request.time)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated when player beats their daily best (request.time)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayTag",
+        "dateKey",
+        "score",
+        "level",
+        "bestCombo",
+        "themeId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserCloudSave": {
+      "title": "UserCloudSave",
+      "description": "Strictly owner-only cloud save snapshot containing zero PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching path userId.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "level": {
+          "type": "integer",
+          "description": "Highest Classic level reached (1..10000)."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Coin balance (0..10000000)."
+        },
+        "highScore": {
+          "type": "integer",
+          "description": "Highest Classic score (0..10000000)."
+        },
+        "bestCombo": {
+          "type": "integer",
+          "description": "Best combo multiplier (1..500)."
+        },
+        "totalClears": {
+          "type": "integer",
+          "description": "Total tiles cleared (0..100000000)."
+        },
+        "dailyStreak": {
+          "type": "integer",
+          "description": "Current daily streak count (0..3650)."
+        },
+        "winStreak": {
+          "type": "integer",
+          "description": "Current classic win streak (0..10000)."
+        },
+        "lastClaimDate": {
+          "type": "string",
+          "description": "UTC YYYY-MM-DD date of last daily claim or empty string.",
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "lastSpinDate": {
+          "type": "string",
+          "description": "UTC YYYY-MM-DD date of last daily spin or empty string.",
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "activeTheme": {
+          "type": "string",
+          "enum": ["nordic", "kyoto", "glasshouse", "cyber"],
+          "maxLength": 16
+        },
+        "activeSkin": {
+          "type": "string",
+          "enum": ["classic", "porcelain", "obsidian", "prism"],
+          "maxLength": 16
+        },
+        "activeBeltFinish": {
+          "type": "string",
+          "enum": ["classic", "brass", "jade", "cyber"],
+          "maxLength": 16
+        },
+        "unlockedThemes": {
+          "type": "array",
+          "description": "Bounded list of unlocked theme IDs (max 8)."
+        },
+        "unlockedSkins": {
+          "type": "array",
+          "description": "Bounded list of unlocked tile skin IDs (max 8)."
+        },
+        "unlockedBeltFinishes": {
+          "type": "array",
+          "description": "Bounded list of unlocked conveyor finish IDs (max 8)."
+        },
+        "boosterHammer": {
+          "type": "integer",
+          "description": "Owned hammer booster charges (0..99)."
+        },
+        "boosterShuffle": {
+          "type": "integer",
+          "description": "Owned shuffle booster charges (0..99)."
+        },
+        "boosterUndo": {
+          "type": "integer",
+          "description": "Owned undo booster charges (0..99)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation (request.time)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on update (request.time)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "level",
+        "coins",
+        "highScore",
+        "bestCombo",
+        "totalClears",
+        "dailyStreak",
+        "winStreak",
+        "lastClaimDate",
+        "lastSpinDate",
+        "activeTheme",
+        "activeSkin",
+        "activeBeltFinish",
+        "unlockedThemes",
+        "unlockedSkins",
+        "unlockedBeltFinishes",
+        "boosterHammer",
+        "boosterShuffle",
+        "boosterUndo",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leaderboards_classic/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public zero-PII Classic leaderboard keyed by owner UID. Bounded reads (limit <= 25), owner-only writes that only improve score."
+    },
+    "/leaderboards_daily/{dateKey}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/DailyLeaderboardEntry" },
+      "description": "Public zero-PII Daily Challenge leaderboard partitioned by UTC dateKey and keyed by owner UID."
+    },
+    "/users/{userId}/save/state": {
+      "schema": { "$ref": "#/entities/UserCloudSave" },
+      "description": "Private owner-only cloud save snapshot synced across devices with zero PII."
+    }
+  }
+}

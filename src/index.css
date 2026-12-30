@@ -1,0 +1,309 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 10px);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 12px);
+}
+
+/* Hide clunky desktop scrollbars inside mobile-style game sheets while keeping smooth scrolling */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Tactile 3D extruded button physics (App Store puzzle game feel) */
+.btn-tactile {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 110ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 110ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 140ms ease;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
+    0 4px 0 var(--btn-edge, rgba(0, 0, 0, 0.2)),
+    0 8px 18px rgba(0, 0, 0, 0.14);
+}
+.btn-tactile:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.btn-tactile:active:not(:disabled) {
+  transform: translateY(3px) scale(0.985);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 1px 0 var(--btn-edge, rgba(0, 0, 0, 0.2)),
+    0 3px 8px rgba(0, 0, 0, 0.12);
+}
+.btn-tactile:disabled {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 0 rgba(0, 0, 0, 0.08);
+}
+
+/* Soft glossy diagonal sheen sweep for primary CTAs and claimable rewards */
+.btn-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.36) 48%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  animation: sheen-sweep 4.2s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+  pointer-events: none;
+}
+
+/* Subtle glossy rim card elevation */
+.card-gloss {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 3px 10px rgba(0, 0, 0, 0.06);
+}
+
+/* Chunky glossy 3D arcade button matching studio toy-puzzle HUD */
+.arcade-square {
+  position: relative;
+  transition:
+    transform 100ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 100ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 140ms ease;
+  box-shadow:
+    inset 0 2.5px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -3px 0 rgba(0, 72, 168, 0.22),
+    0 5px 0 var(--key-edge, #1976d2),
+    0 10px 20px rgba(10, 48, 128, 0.24);
+}
+.arcade-square:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.arcade-square:active:not(:disabled) {
+  transform: translateY(4px) scale(0.96);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    0 1px 0 var(--key-edge, #1976d2),
+    0 4px 10px rgba(10, 48, 128, 0.2);
+}
+.arcade-square:disabled {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.4),
+    0 3px 0 rgba(20, 72, 148, 0.16);
+}
+
+/* Bold metallic-gloss coin/progress pill */
+.arcade-pill {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 0 rgba(12, 62, 138, 0.12),
+    0 4px 0 rgba(12, 62, 138, 0.16),
+    0 8px 20px rgba(12, 52, 128, 0.18);
+}
+
+/* Vibrant rainbow prism hexagon emblem for the level progress pill */
+.rainbow-hex {
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  background: conic-gradient(
+    from 180deg,
+    #ff3b3b 0deg 60deg,
+    #ff9617 60deg 120deg,
+    #ffd021 120deg 180deg,
+    #33cf23 180deg 240deg,
+    #14a6ff 240deg 300deg,
+    #8f4dff 300deg 360deg
+  );
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
+}
+
+/* Rotating subtle sunburst rays behind reward headers */
+.sunburst-rays {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.18) 0deg 14deg,
+    rgba(255, 255, 255, 0) 14deg 30deg
+  );
+  animation: sunburst-spin 26s linear infinite;
+}
+
+@keyframes sheen-sweep {
+  0%, 62% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  84%, 100% {
+    transform: translateX(320%) skewX(-18deg);
+  }
+}
+
+@keyframes sunburst-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes float-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.65) translateY(8px);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12) translateY(-4px);
+  }
+  38% {
+    transform: translate(-50%, -50%) scale(1) translateY(-14px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92) translateY(-54px);
+  }
+}
+
+@keyframes celebrate-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.8) translateY(14px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-3px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes combo-banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.55) rotate(-6deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.14) rotate(2deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.08) translateY(-28px);
+  }
+}
+
+@keyframes sheet-up {
+  0% {
+    opacity: 0;
+    transform: translateY(24px) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes scrim-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gentle-bob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-float-pop {
+  animation: float-pop 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-celebrate-pop {
+  animation: celebrate-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.animate-combo-banner {
+  animation: combo-banner 1100ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-sheet-up {
+  animation: sheet-up 280ms cubic-bezier(0.34, 1.4, 0.64, 1) forwards;
+}
+
+.animate-scrim-fade {
+  animation: scrim-fade 180ms ease-out forwards;
+}
+
+.animate-gentle-bob {
+  animation: gentle-bob 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-pop,
+  .animate-celebrate-pop,
+  .animate-combo-banner,
+  .animate-sheet-up,
+  .animate-scrim-fade {
+    animation-duration: 120ms !important;
+  }
+  .btn-shine::after,
+  .sunburst-rays,
+  .animate-gentle-bob {
+    animation: none !important;
+  }
+}

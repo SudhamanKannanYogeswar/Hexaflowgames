@@ -1,0 +1,265 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(key) {
+      return key is string && key.size() == 10 && key.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalDateKey(key) {
+      return key is string && key.size() <= 10 && key.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidThemeId(val) {
+      return val is string && val.size() <= 16 && val in ['nordic', 'kyoto', 'glasshouse', 'cyber'];
+    }
+
+    function isValidSkinId(val) {
+      return val is string && val.size() <= 16 && val in ['classic', 'porcelain', 'obsidian', 'prism'];
+    }
+
+    function isValidBeltFinishId(val) {
+      return val is string && val.size() <= 16 && val in ['classic', 'brass', 'jade', 'cyber'];
+    }
+
+    function isValidDisplayTag(val) {
+      return val is string && val.size() >= 1 && val.size() <= 16 && val.matches('^[a-zA-Z0-9 _\\-]+$');
+    }
+
+    function isValidIntRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    // --- Validation Blueprints (called on both create and update) ---
+    function isValidClassicEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayTag', 'score', 'level', 'bestCombo', 'themeId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayTag', 'score', 'level', 'bestCombo', 'themeId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidDisplayTag(data.displayTag)
+        && isValidIntRange(data.score, 0, 10000000)
+        && isValidIntRange(data.level, 1, 10000)
+        && isValidIntRange(data.bestCombo, 1, 500)
+        && isValidThemeId(data.themeId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyEntry(data, dateKey) {
+      return data.keys().hasAll([
+          'ownerId', 'displayTag', 'dateKey', 'score', 'level', 'bestCombo', 'themeId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayTag', 'dateKey', 'score', 'level', 'bestCombo', 'themeId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidDisplayTag(data.displayTag)
+        && isValidDateKey(data.dateKey)
+        && data.dateKey == dateKey
+        && isValidIntRange(data.score, 0, 10000000)
+        && isValidIntRange(data.level, 1, 10000)
+        && isValidIntRange(data.bestCombo, 1, 500)
+        && isValidThemeId(data.themeId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSave(data) {
+      return data.keys().hasAll([
+          'ownerId', 'level', 'coins', 'highScore', 'bestCombo', 'totalClears',
+          'dailyStreak', 'winStreak', 'lastClaimDate', 'lastSpinDate',
+          'activeTheme', 'activeSkin', 'activeBeltFinish',
+          'unlockedThemes', 'unlockedSkins', 'unlockedBeltFinishes',
+          'boosterHammer', 'boosterShuffle', 'boosterUndo',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'level', 'coins', 'highScore', 'bestCombo', 'totalClears',
+          'dailyStreak', 'winStreak', 'lastClaimDate', 'lastSpinDate',
+          'activeTheme', 'activeSkin', 'activeBeltFinish',
+          'unlockedThemes', 'unlockedSkins', 'unlockedBeltFinishes',
+          'boosterHammer', 'boosterShuffle', 'boosterUndo',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidIntRange(data.level, 1, 10000)
+        && isValidIntRange(data.coins, 0, 10000000)
+        && isValidIntRange(data.highScore, 0, 10000000)
+        && isValidIntRange(data.bestCombo, 1, 500)
+        && isValidIntRange(data.totalClears, 0, 100000000)
+        && isValidIntRange(data.dailyStreak, 0, 3650)
+        && isValidIntRange(data.winStreak, 0, 10000)
+        && isValidOptionalDateKey(data.lastClaimDate)
+        && isValidOptionalDateKey(data.lastSpinDate)
+        && isValidThemeId(data.activeTheme)
+        && isValidSkinId(data.activeSkin)
+        && isValidBeltFinishId(data.activeBeltFinish)
+        && data.unlockedThemes is list
+        && data.unlockedThemes.size() >= 1
+        && data.unlockedThemes.size() <= 8
+        && data.unlockedThemes[0] is string
+        && data.unlockedThemes.hasOnly(['nordic', 'kyoto', 'glasshouse', 'cyber'])
+        && data.unlockedSkins is list
+        && data.unlockedSkins.size() >= 1
+        && data.unlockedSkins.size() <= 8
+        && data.unlockedSkins[0] is string
+        && data.unlockedSkins.hasOnly(['classic', 'porcelain', 'obsidian', 'prism'])
+        && data.unlockedBeltFinishes is list
+        && data.unlockedBeltFinishes.size() >= 1
+        && data.unlockedBeltFinishes.size() <= 8
+        && data.unlockedBeltFinishes[0] is string
+        && data.unlockedBeltFinishes.hasOnly(['classic', 'brass', 'jade', 'cyber'])
+        && isValidIntRange(data.boosterHammer, 0, 99)
+        && isValidIntRange(data.boosterShuffle, 0, 99)
+        && isValidIntRange(data.boosterUndo, 0, 99)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection 1: Public Zero-PII Classic Leaderboard (1 doc per player UID) ---
+    match /leaderboards_classic/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if request.query.limit != null
+        && request.query.limit <= 25
+        && resource.data.score >= 0;
+
+      allow create: if isVerified()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidClassicEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidClassicEntry(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().score >= existing().score
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayTag', 'score', 'level', 'bestCombo', 'themeId', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(entryId) && isValidId(entryId);
+    }
+
+    // --- Collection 2: Public Zero-PII Daily Challenge Leaderboard ---
+    match /leaderboards_daily/{dateKey} {
+      allow read, write: if false;
+
+      match /entries/{entryId} {
+        allow get: if isValidDateKey(dateKey) && isValidId(entryId);
+        allow list: if isValidDateKey(dateKey)
+          && request.query.limit != null
+          && request.query.limit <= 25
+          && resource.data.dateKey == dateKey
+          && resource.data.score >= 0;
+
+        allow create: if isVerified()
+          && isValidDateKey(dateKey)
+          && isValidId(entryId)
+          && entryId == request.auth.uid
+          && isValidDailyEntry(incoming(), dateKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidDateKey(dateKey)
+          && isValidId(entryId)
+          && entryId == request.auth.uid
+          && isValidDailyEntry(incoming(), dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().score >= existing().score
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayTag', 'score', 'level', 'bestCombo', 'themeId', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(entryId) && isValidDateKey(dateKey) && isValidId(entryId);
+      }
+    }
+
+    // --- Collection 3: Strictly Owner-Only Cloud Save Snapshot (Zero PII) ---
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /save/{docId} {
+        allow get: if isValidId(userId) && docId == 'state' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && docId == 'state'
+          && isOwner(userId)
+          && isValidCloudSave(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && docId == 'state'
+          && isOwner(userId)
+          && isValidCloudSave(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'level', 'coins', 'highScore', 'bestCombo', 'totalClears',
+            'dailyStreak', 'winStreak', 'lastClaimDate', 'lastSpinDate',
+            'activeTheme', 'activeSkin', 'activeBeltFinish',
+            'unlockedThemes', 'unlockedSkins', 'unlockedBeltFinishes',
+            'boosterHammer', 'boosterShuffle', 'boosterUndo',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && docId == 'state' && isOwner(userId);
+      }
+    }
+
+    // --- Startup Connection Probe (read-only nonexistent doc check) ---
+    match /test/connection {
+      allow get: if false;
+      allow list, write: if false;
+    }
+  }
+}

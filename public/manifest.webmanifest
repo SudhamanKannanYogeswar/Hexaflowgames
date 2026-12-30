@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Hexa Flow – 3D Hexa Stack Puzzle",
+  "short_name": "Hexa Flow",
+  "description": "Tactile 3D Hexa Stack and Conveyor Color-Sort puzzle with daily challenges, streak rewards, collectible tile skins, and synthesized ASMR audio.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#e9e1d4",
+  "background_color": "#e9e1d4",
+  "categories": ["games", "puzzle"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
