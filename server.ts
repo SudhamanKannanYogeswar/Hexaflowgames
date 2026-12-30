@@ -29,6 +29,41 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '4kb' }));
 
+  const allowedOrigins = new Set<string>([
+    'capacitor://localhost',
+    'ionic://localhost',
+    'https://localhost',
+    'http://localhost',
+  ]);
+  const appUrlRaw = process.env.APP_URL?.trim();
+  if (appUrlRaw) {
+    try {
+      allowedOrigins.add(new URL(appUrlRaw).origin);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  const extraOrigins = process.env.ALLOWED_ORIGINS?.split(',') ?? [];
+  for (const raw of extraOrigins) {
+    const trimmed = raw.trim();
+    if (trimmed) allowedOrigins.add(trimmed);
+  }
+
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && allowedOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   const server = http.createServer(app);
   const coinRush = new CoinRushManager();
   const hexaDuel = new HexaDuelManager();

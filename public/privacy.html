@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Hexa Flow — Privacy Policy</title>
+    <meta
+      name="description"
+      content="Privacy Policy for Hexa Flow, covering local saves, optional Google Sign-In cloud sync, zero-PII leaderboards, and account deletion."
+    />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f4efe6;
+        --card: #ffffff;
+        --text: #1c2420;
+        --muted: #58645e;
+        --accent: #1485ff;
+        --border: rgba(28, 36, 32, 0.12);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+        padding: 24px 16px 48px;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 28px 24px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+      }
+      h1 { margin: 0 0 6px; font-size: 1.75rem; line-height: 1.2; }
+      .updated { margin: 0 0 20px; color: var(--muted); font-size: 0.9rem; }
+      h2 { margin: 22px 0 8px; font-size: 1.08rem; }
+      p, li { font-size: 0.95rem; color: var(--text); }
+      ul { margin: 6px 0 0; padding-left: 20px; }
+      a { color: var(--accent); text-decoration: none; font-weight: 600; }
+      a:hover { text-decoration: underline; }
+      nav.legal {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 24px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+        font-size: 0.88rem;
+      }
+      nav.legal a {
+        padding: 6px 12px;
+        border-radius: 10px;
+        background: rgba(20, 133, 255, 0.09);
+      }
+      nav.legal a[aria-current="page"] {
+        background: var(--accent);
+        color: #fff;
+      }
+      .back {
+        display: inline-block;
+        margin-top: 18px;
+        padding: 10px 16px;
+        border-radius: 12px;
+        background: var(--accent);
+        color: #fff;
+      }
+      .back:hover { text-decoration: none; opacity: 0.92; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy Policy — Hexa Flow</h1>
+      <p class="updated">Effective date: December 30, 2026</p>
+
+      <p>
+        Hexa Flow respects your privacy. You can play the entire puzzle game immediately as a guest without creating an account, sharing an email address, or enabling tracking.
+      </p>
+
+      <h2>1. Data Stored on Your Device</h2>
+      <p>
+        When you play as a guest, your level progress, coins, unlocked themes/skins, daily streak, best scores, audio/haptic preferences, and chosen display name are stored locally in your browser or device storage (<code>localStorage</code>).
+      </p>
+
+      <h2>2. Optional Google Sign-In &amp; Cloud Sync</h2>
+      <p>
+        If you voluntarily choose to sign in with Google via Firebase Authentication, we use your verified account identifier strictly to:
+      </p>
+      <ul>
+        <li>Back up and sync your gameplay progress (level, coins, unlocks, streaks, boosters) in Cloud Firestore.</li>
+        <li>Post your score to the Classic or Daily global leaderboard using a short non-PII arcade tag (never your email address).</li>
+      </ul>
+
+      <h2>3. Multiplayer Modes (Coin Rush &amp; Hexa Duel)</h2>
+      <p>
+        Real-time multiplayer rooms keep temporary match state (scores, tiles, and preset emotes) in server memory only while the room is active and automatically clear idle rooms.
+      </p>
+
+      <h2>4. Advertising &amp; Tracking</h2>
+      <p>
+        Hexa Flow does not sell personal data, does not run third-party advertising trackers, and does not perform cross-app tracking. See our <a href="/ads.html">Advertising Disclosure</a> for full details.
+      </p>
+
+      <h2>5. Deleting Your Data</h2>
+      <p>
+        You can permanently erase your cloud save and leaderboard entries anytime inside the app under <strong>Settings → Cloud Save → Delete</strong> (trash icon), or clear local device storage. See our <a href="/data-retention.html">Data Retention &amp; Deletion Policy</a> for timelines and email requests.
+      </p>
+
+      <h2>6. Children’s Privacy</h2>
+      <p>
+        Hexa Flow is a family-friendly puzzle game. We do not knowingly collect personal contact information from children under 13 (or the minimum age required in your country).
+      </p>
+
+      <h2>7. Contact</h2>
+      <p>
+        For privacy questions or data requests, email us at
+        <a href="mailto:sudruk02@gmail.com">sudruk02@gmail.com</a>.
+      </p>
+
+      <nav class="legal" aria-label="Legal documents">
+        <a href="/privacy.html" aria-current="page">Privacy Policy</a>
+        <a href="/ads.html">Ads Disclosure</a>
+        <a href="/disclaimer.html">Disclaimer &amp; Terms</a>
+        <a href="/data-retention.html">Data Retention</a>
+      </nav>
+      <a class="back" href="/">← Back to Hexa Flow</a>
+    </main>
+  </body>
+</html>

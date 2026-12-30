@@ -1,0 +1,30 @@
+{
+  "appId": "com.hexaflow.game",
+  "appName": "Hexa Flow",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#e9e1d4",
+  "android": {
+    "backgroundColor": "#e9e1d4",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "backgroundColor": "#e9e1d4",
+    "contentInset": "always",
+    "scrollEnabled": false,
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#e9e1d4",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "overlaysWebView": true
+    }
+  }
+}

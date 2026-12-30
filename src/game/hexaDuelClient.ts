@@ -5,6 +5,11 @@ import {
   type HexaDuelRoomSnapshot,
   type HexaDuelServerMsg,
 } from './hexaDuelTypes';
+import {
+  buildPublicShareBaseUrl,
+  resolveApiUrl,
+  resolveWebSocketUrl,
+} from '../lib/serverConfig';
 
 export interface HexaDuelClientCallbacks {
   onStatus: (status: 'connecting' | 'connected' | 'reconnecting' | 'offline') => void;
@@ -27,7 +32,7 @@ export function parseDuelCodeFromUrl(): string | null {
 
 export function buildDuelShareUrl(roomCode: string): string {
   try {
-    const url = new URL(window.location.href);
+    const url = new URL(buildPublicShareBaseUrl());
     url.search = '';
     url.searchParams.set('duel', roomCode.toUpperCase());
     return url.toString();
@@ -38,7 +43,7 @@ export function buildDuelShareUrl(roomCode: string): string {
 
 export async function createHexaDuelRoom(): Promise<string | null> {
   try {
-    const res = await fetch('/api/duels', { method: 'POST' });
+    const res = await fetch(resolveApiUrl('/api/duels'), { method: 'POST' });
     if (!res.ok) return null;
     const data = (await res.json()) as { roomCode?: string };
     return data.roomCode && DUEL_CODE_REGEX.test(data.roomCode) ? data.roomCode : null;
@@ -87,8 +92,7 @@ export class HexaDuelClient {
 
     this.callbacks.onStatus(this.reconnectAttempts === 0 ? 'connecting' : 'reconnecting');
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws/hexa-duel`;
+    const wsUrl = resolveWebSocketUrl('/ws/hexa-duel');
 
     try {
       const ws = new WebSocket(wsUrl);

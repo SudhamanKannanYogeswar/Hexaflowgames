@@ -6,6 +6,7 @@ import {
   CloudOff,
   Coins,
   Download,
+  FileText,
   Flame,
   Globe,
   Layers,
@@ -829,6 +830,33 @@ export const HubModal: React.FC<HubModalProps> = ({
               <span>Installed on device</span>
             </div>
           )}
+
+          <div className="grid grid-cols-2 gap-2" aria-label="Legal and compliance pages">
+            {(
+              [
+                { href: '/privacy.html', label: 'Privacy Policy' },
+                { href: '/ads.html', label: 'Ads Disclosure' },
+                { href: '/disclaimer.html', label: 'Disclaimer & Terms' },
+                { href: '/data-retention.html', label: 'Data Retention' },
+              ] as const
+            ).map(({ href, label }) => (
+              <a
+                key={href}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 h-10 px-2 rounded-xl text-[11px] font-extrabold transition-opacity hover:opacity-85"
+                style={{
+                  background: pal.surfaceAlt,
+                  border: `1.5px solid ${pal.border}`,
+                  color: themeCfg.hudMuted,
+                }}
+              >
+                <FileText size={13} className="shrink-0" />
+                <span className="truncate">{label}</span>
+              </a>
+            ))}
+          </div>
 
           {/* Subtle close escape */}
           <button

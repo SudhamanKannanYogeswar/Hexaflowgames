@@ -1,0 +1,116 @@
+name: Build Android APK & Play Store AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - 'mobile/android/**'
+      - '.github/workflows/build-android.yml'
+
+jobs:
+  build-android:
+    name: Build Hexa Flow Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build production web bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - name: Install Capacitor Android packages
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Generate Android project & sync assets
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          if [ -f "mobile/android/google-services.json" ]; then
+            cp mobile/android/google-services.json android/app/google-services.json
+            echo "Copied google-services.json into android/app/"
+          fi
+          npx cap sync android
+
+      - name: Apply Hexa Flow app icon
+        run: |
+          if [ -f "public/pwa-512x512.png" ]; then
+            mkdir -p resources
+            cp public/pwa-512x512.png resources/icon.png
+            cp public/pwa-512x512.png resources/splash.png
+            npx --yes @capacitor/assets generate --android || echo "Skipping optional icon resize"
+          fi
+
+      - name: Build installable Debug APK (for phone preview)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Build Play Store AAB bundle (signed if GitHub Secrets are set)
+        working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew bundleRelease --no-daemon
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            jarsigner -verbose \
+              -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore release.jks \
+              -storepass "$KEYSTORE_PASS" \
+              -keypass "$KEY_PASS" \
+              app/build/outputs/bundle/release/app-release.aab \
+              "$KEY_ALIAS"
+            rm -f release.jks
+            echo "SIGNED_AAB=true" >> "$GITHUB_ENV"
+          else
+            echo "Built unsigned app-release.aab. Add ANDROID_KEYSTORE_* secrets to sign automatically for Google Play."
+            echo "SIGNED_AAB=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload Debug APK (install directly on your Android phone)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HexaFlow-Android-Preview-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload Play Store AAB bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: HexaFlow-PlayStore-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30

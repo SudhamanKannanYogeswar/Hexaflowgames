@@ -1,0 +1,62 @@
+name: Build iOS Preview (macOS Cloud Runner)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Hexa Flow iOS (Unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build production web bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - name: Install Capacitor iOS packages
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+
+      - name: Generate iOS project & sync assets
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          if [ -f "mobile/ios/GoogleService-Info.plist" ]; then
+            cp mobile/ios/GoogleService-Info.plist ios/App/App/GoogleService-Info.plist
+            echo "Copied GoogleService-Info.plist into ios/App/App/"
+          fi
+          npx cap sync ios
+
+      - name: Build unsigned iOS simulator preview (.app)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          cd build/Build/Products/Release-iphonesimulator
+          zip -r ../../../../../HexaFlow-iOS-Simulator.app.zip App.app
+
+      - name: Upload iOS Simulator Preview (.app.zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HexaFlow-iOS-Simulator-Preview
+          path: HexaFlow-iOS-Simulator.app.zip
+          retention-days: 30

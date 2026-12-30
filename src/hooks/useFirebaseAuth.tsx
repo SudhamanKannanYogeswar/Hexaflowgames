@@ -7,7 +7,14 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../lib/firebase';
 
-export type AuthErrorCode = 'none' | 'popup_closed' | 'network' | 'unavailable';
+export type AuthErrorCode =
+  | 'none'
+  | 'popup_closed'
+  | 'popup_blocked'
+  | 'unauthorized_domain'
+  | 'provider_disabled'
+  | 'network'
+  | 'unavailable';
 
 interface FirebaseAuthContextValue {
   authReady: boolean;
@@ -36,6 +43,15 @@ function mapAuthError(err: unknown): AuthErrorCode {
       : '';
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'popup_closed';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'popup_blocked';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'unauthorized_domain';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'provider_disabled';
   }
   if (code === 'auth/network-request-failed') {
     return 'network';

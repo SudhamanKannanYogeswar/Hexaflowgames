@@ -5,6 +5,11 @@ import {
   type CoinRushRoomSnapshot,
   type CoinRushServerMsg,
 } from './coinRushTypes';
+import {
+  buildPublicShareBaseUrl,
+  resolveApiUrl,
+  resolveWebSocketUrl,
+} from '../lib/serverConfig';
 
 export interface CoinRushClientCallbacks {
   onStatus: (status: 'connecting' | 'connected' | 'reconnecting' | 'offline') => void;
@@ -27,7 +32,7 @@ export function parseRoomCodeFromUrl(): string | null {
 
 export function buildRoomShareUrl(roomCode: string): string {
   try {
-    const url = new URL(window.location.href);
+    const url = new URL(buildPublicShareBaseUrl());
     url.search = '';
     url.searchParams.set('room', roomCode.toUpperCase());
     return url.toString();
@@ -38,7 +43,7 @@ export function buildRoomShareUrl(roomCode: string): string {
 
 export async function createCoinRushRoom(): Promise<string | null> {
   try {
-    const res = await fetch('/api/rooms', { method: 'POST' });
+    const res = await fetch(resolveApiUrl('/api/rooms'), { method: 'POST' });
     if (!res.ok) return null;
     const data = (await res.json()) as { roomCode?: string };
     return data.roomCode && ROOM_CODE_REGEX.test(data.roomCode) ? data.roomCode : null;
@@ -87,8 +92,7 @@ export class CoinRushClient {
 
     this.callbacks.onStatus(this.reconnectAttempts === 0 ? 'connecting' : 'reconnecting');
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws/coin-rush`;
+    const wsUrl = resolveWebSocketUrl('/ws/coin-rush');
 
     try {
       const ws = new WebSocket(wsUrl);

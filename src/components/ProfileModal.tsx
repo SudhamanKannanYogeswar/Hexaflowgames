@@ -18,7 +18,7 @@ import {
   type PlayerProfile,
 } from '../game/retention';
 import type { ThemeConfig } from '../game/themes';
-import { useFirebaseAuth } from '../hooks/useFirebaseAuth';
+import { useFirebaseAuth, type AuthErrorCode } from '../hooks/useFirebaseAuth';
 import { getSheetPalette, ModalShell } from './GameVisuals';
 import hexaFlowIcon from '../assets/images/hexa_flow_icon_1798625901988.jpg';
 
@@ -49,12 +49,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onSyncCloud,
   onClose,
 }) => {
-  const { user, authReady, signInWithGoogle, signOutUser } = useFirebaseAuth();
+  const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
+    useFirebaseAuth();
   const [nameInput, setNameInput] = useState(profile.name);
   const [colorChoice, setColorChoice] = useState(profile.avatarColor);
   const [savedPulse, setSavedPulse] = useState(false);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle');
+
+  const getAuthErrorHint = (code: AuthErrorCode): string => {
+    switch (code) {
+      case 'popup_blocked':
+        return 'Popup was blocked by the browser. Allow popups or keep playing as guest.';
+      case 'unauthorized_domain':
+        return 'This domain needs to be added to Firebase Authorized Domains. Guest play still works.';
+      case 'provider_disabled':
+        return 'Enable Google Sign-In in Firebase Console to sync. Guest play still works.';
+      case 'network':
+        return 'You appear offline. Progress stays saved on this device.';
+      default:
+        return 'Guest play still works! Cloud sign-in was cancelled or unavailable.';
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -62,8 +78,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setColorChoice(profile.avatarColor);
       setAuthMsg(null);
       setSavedPulse(false);
+      clearAuthError();
     }
-  }, [open, profile.name, profile.avatarColor]);
+  }, [open, profile.name, profile.avatarColor, clearAuthError]);
 
   const pal = getSheetPalette(themeCfg);
   const duelStats = loadDuelStats();
@@ -83,7 +100,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setAuthMsg(null);
     const signedUser = await signInWithGoogle();
     if (!signedUser) {
-      setAuthMsg('Guest play still works! Cloud sign-in was cancelled or unavailable.');
       return;
     }
     setSyncState('syncing');
@@ -256,8 +272,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             user ? (
               <button
                 type="button"
+                disabled={authBusy}
                 onClick={() => void signOutUser()}
-                className="btn-tactile h-9 px-3 rounded-xl text-xs font-extrabold flex items-center gap-1 shrink-0"
+                className="btn-tactile h-9 px-3 rounded-xl text-xs font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-50"
                 style={
                   {
                     background: pal.surface,
@@ -273,8 +290,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             ) : (
               <button
                 type="button"
+                disabled={authBusy}
                 onClick={() => void handleGoogleSignIn()}
-                className="btn-tactile h-9 px-3 rounded-xl text-xs font-extrabold text-white flex items-center gap-1 shrink-0"
+                className="btn-tactile h-9 px-3 rounded-xl text-xs font-extrabold text-white flex items-center gap-1 shrink-0 disabled:opacity-50"
                 style={
                   {
                     background: 'linear-gradient(180deg, #b073ff 0%, #732ce8 100%)',
@@ -283,13 +301,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 }
               >
                 <LogIn size={13} />
-                <span>Sign in</span>
+                <span>{authBusy ? 'Opening…' : 'Google Sign in'}</span>
               </button>
             )
           )}
         </div>
-        {authMsg && (
-          <p className="text-[10px] font-bold opacity-80 leading-snug">{authMsg}</p>
+        {(authMsg || (authError !== 'none' && authError !== 'popup_closed')) && (
+          <p className="text-[10px] font-bold opacity-80 leading-snug">
+            {authMsg ?? getAuthErrorHint(authError)}
+          </p>
         )}
       </div>
     </ModalShell>
