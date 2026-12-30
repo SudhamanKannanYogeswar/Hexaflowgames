@@ -23,18 +23,20 @@ Open **Firebase Console → `hexa-stack-games` → Project Settings → General 
 After pushing this repo to GitHub (`SudhamanKannanYogeswar/Hexastack`), open the **Actions** tab on GitHub:
 
 1. **Android APK Preview + Play Store AAB (`.github/workflows/build-android.yml`):**
-   - Runs automatically on pushes to `main` (or click **Run workflow** manually anytime).
+   - Uses **Capacitor 8** targeting **Android 16 (API 36)** (compliant with Google Play's latest requirements), **Node.js 22**, and **Java 21**.
+   - Automatically increments `versionCode` and `versionName` (`1.0.<run_number>`) on every run so Google Play never rejects repeat uploads for duplicate version numbers.
+   - Runs automatically on pushes to `main` (or click **Run workflow** manually anytime), validates `google-services.json`, and posts a clear Build Summary table.
    - When finished (green checkmark), scroll down to **Artifacts** and download:
      - **`HexaFlow-Android-Preview-APK`** — unzip to get **`app-debug.apk`**, transfer to your Android phone, and install to test!
-     - **`HexaFlow-PlayStore-AAB`** — Play Store bundle (`app-release.aab`). To sign it automatically for Google Play, add these 4 GitHub Secrets (**Settings → Secrets and variables → Actions**):
+     - **`HexaFlow-PlayStore-AAB`** — Play Store bundle (`app-release.aab`). To sign & verify it automatically for Google Play, add these 4 GitHub Secrets (**Settings → Secrets and variables → Actions**):
        - `ANDROID_KEYSTORE_BASE64`
        - `ANDROID_KEYSTORE_PASSWORD`
        - `ANDROID_KEY_ALIAS`
        - `ANDROID_KEY_PASSWORD`
 
 2. **iOS Build (`.github/workflows/build-ios.yml`):**
-   - Click **Run workflow** on GitHub's **Actions** tab to build on a free cloud macOS runner (**no Mac required**).
-   - Produces an unsigned simulator preview (`HexaFlow-iOS-Simulator-Preview`).
+   - Uses **Capacitor 8** on a free cloud macOS runner (**no Mac required**) with automatic incrementing build numbers.
+   - Click **Run workflow** on GitHub's **Actions** tab to produce an unsigned simulator preview (`HexaFlow-iOS-Simulator-Preview`).
    - *Important Apple rule:* To install on a real iPhone via **TestFlight** or publish to the **App Store**, Apple requires a paid **Apple Developer account** + signing certificate & provisioning profile. Connect this same GitHub repo to **Codemagic** (easiest no-Mac cloud tool for signed `.ipa` → TestFlight/App Store).
 
 ---

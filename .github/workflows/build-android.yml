@@ -17,60 +17,105 @@ on:
 
 jobs:
   build-android:
-    name: Build Hexa Flow Android
+    name: Build Hexa Flow Android (API 36)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 22 LTS
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Setup Java 21
+      - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK 36 (Android 16 — Play Store Ready)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install web dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build production web bundle
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
 
-      - name: Install Capacitor Android packages
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+      - name: Install Capacitor 8 (Android 16 / API 36 native bridge)
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
 
-      - name: Generate Android project & sync assets
+      - name: Generate Android project, validate Firebase config & set version
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+
           if [ -f "mobile/android/google-services.json" ]; then
+            node -e '
+              const fs = require("fs");
+              const cfg = JSON.parse(fs.readFileSync("mobile/android/google-services.json", "utf8"));
+              const client = cfg.client?.[0];
+              const pkg = client?.android_client_info?.package_name || client?.client_info?.android_client_info?.package_name;
+              if (pkg !== "com.hexaflow.game") {
+                console.error("Package name mismatch in google-services.json:", pkg);
+                process.exit(1);
+              }
+              const hasAndroidOAuth = (client?.oauth_client || []).some((c) => c.client_type === 1);
+              console.log("GOOGLE_SERVICES_OK=true");
+              console.log("HAS_SHA1_OAUTH=" + hasAndroidOAuth);
+            ' >> "$GITHUB_ENV"
             cp mobile/android/google-services.json android/app/google-services.json
-            echo "Copied google-services.json into android/app/"
+          else
+            echo "GOOGLE_SERVICES_OK=false" >> "$GITHUB_ENV"
+            echo "HAS_SHA1_OAUTH=false" >> "$GITHUB_ENV"
           fi
+
+          # Monotonically increment versionCode & versionName so Play Store never rejects repeat uploads
+          BUILD_NUM="${{ github.run_number }}"
+          APP_VER="1.0.${BUILD_NUM}"
+          sed -i -E "s/versionCode[[:space:]]+[0-9]+/versionCode ${BUILD_NUM}/" android/app/build.gradle
+          sed -i -E "s/versionName[[:space:]]+\"[^\"]+\"/versionName \"${APP_VER}\"/" android/app/build.gradle
+          echo "APP_VER=${APP_VER}" >> "$GITHUB_ENV"
+          echo "BUILD_NUM=${BUILD_NUM}" >> "$GITHUB_ENV"
+
           npx cap sync android
 
-      - name: Apply Hexa Flow app icon
+      - name: Apply Hexa Flow adaptive icon & splash
         run: |
           if [ -f "public/pwa-512x512.png" ]; then
             mkdir -p resources
             cp public/pwa-512x512.png resources/icon.png
             cp public/pwa-512x512.png resources/splash.png
-            npx --yes @capacitor/assets generate --android || echo "Skipping optional icon resize"
+            npx --yes @capacitor/assets generate --android || echo "Skipping optional icon generator"
           fi
 
-      - name: Build installable Debug APK (for phone preview)
+      - name: Verify Capacitor Android API 36 targets
+        run: |
+          cat android/variables.gradle || true
+          grep -E "versionCode|versionName|compileSdk|targetSdk|minSdk" android/app/build.gradle || true
+
+      - name: Build installable Debug APK (phone preview)
         working-directory: android
         run: |
           chmod +x gradlew
@@ -85,15 +130,16 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew bundleRelease --no-daemon
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 -d > release.jks
-            jarsigner -verbose \
-              -sigalg SHA256withRSA -digestalg SHA-256 \
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
               -keystore release.jks \
               -storepass "$KEYSTORE_PASS" \
               -keypass "$KEY_PASS" \
-              app/build/outputs/bundle/release/app-release.aab \
+              "$AAB_PATH" \
               "$KEY_ALIAS"
+            jarsigner -verify "$AAB_PATH"
             rm -f release.jks
             echo "SIGNED_AAB=true" >> "$GITHUB_ENV"
           else
@@ -101,7 +147,30 @@ jobs:
             echo "SIGNED_AAB=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Upload Debug APK (install directly on your Android phone)
+      - name: Write Build Summary
+        run: |
+          {
+            echo "### Hexa Flow Android Build Summary"
+            echo ""
+            echo "| Setting | Value |"
+            echo "| --- | --- |"
+            echo "| Package ID | \`com.hexaflow.game\` |"
+            echo "| Capacitor / Target SDK | **Capacitor 8 / Android 16 (API 36)** |"
+            echo "| Version | \`${APP_VER}\` (\`versionCode ${BUILD_NUM}\`) |"
+            echo "| Firebase Config | \`google-services.json\`: **${GOOGLE_SERVICES_OK}** |"
+            echo "| Android SHA-1 OAuth | **${HAS_SHA1_OAUTH}** |"
+            echo "| Play Store AAB Signed | **${SIGNED_AAB}** |"
+            if [ "${HAS_SHA1_OAUTH}" != "true" ]; then
+              echo ""
+              echo "> **Reminder for Android Google Sign-In:** Add your upload/Play App Signing **SHA-1 & SHA-256** in Firebase Console → \`hexa-stack-games\` → Project Settings → Android, then replace \`mobile/android/google-services.json\`."
+            fi
+            if [ "${SIGNED_AAB}" != "true" ]; then
+              echo ""
+              echo "> **Note:** The APK is ready to install directly on your phone. To upload the \`.aab\` to Google Play, add the 4 \`ANDROID_KEYSTORE_*\` secrets in GitHub Settings → Secrets and variables → Actions."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Debug APK (install directly on Android phone)
         uses: actions/upload-artifact@v4
         with:
           name: HexaFlow-Android-Preview-APK

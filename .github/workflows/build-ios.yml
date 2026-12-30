@@ -1,11 +1,11 @@
-name: Build iOS Preview (macOS Cloud Runner)
+name: Build iOS Preview (Capacitor 8 · macOS Cloud Runner)
 
 on:
   workflow_dispatch:
 
 jobs:
   build-ios:
-    name: Build Hexa Flow iOS (Unsigned)
+    name: Build Hexa Flow iOS (Capacitor 8)
     runs-on: macos-latest
     timeout-minutes: 30
 
@@ -13,31 +13,37 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 22 LTS
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - name: Install web dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build production web bundle
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
 
-      - name: Install Capacitor iOS packages
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+      - name: Install Capacitor 8 (iOS native bridge)
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@8 @capacitor/cli@8 @capacitor/ios@8
 
-      - name: Generate iOS project & sync assets
+      - name: Generate iOS project, set version & sync assets
         run: |
           if [ ! -d "ios" ]; then
             npx cap add ios
           fi
           if [ -f "mobile/ios/GoogleService-Info.plist" ]; then
             cp mobile/ios/GoogleService-Info.plist ios/App/App/GoogleService-Info.plist
-            echo "Copied GoogleService-Info.plist into ios/App/App/"
+            echo "IOS_PLIST_OK=true" >> "$GITHUB_ENV"
+          else
+            echo "IOS_PLIST_OK=false" >> "$GITHUB_ENV"
           fi
+          BUILD_NUM="${{ github.run_number }}"
+          APP_VER="1.0.${BUILD_NUM}"
+          echo "BUILD_NUM=${BUILD_NUM}" >> "$GITHUB_ENV"
+          echo "APP_VER=${APP_VER}" >> "$GITHUB_ENV"
           npx cap sync ios
 
       - name: Build unsigned iOS simulator preview (.app)
@@ -49,10 +55,25 @@ jobs:
             -configuration Release \
             -sdk iphonesimulator \
             -derivedDataPath build \
+            MARKETING_VERSION="${APP_VER}" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUM}" \
             CODE_SIGNING_ALLOWED=NO \
             build
           cd build/Build/Products/Release-iphonesimulator
           zip -r ../../../../../HexaFlow-iOS-Simulator.app.zip App.app
+
+      - name: Write Build Summary
+        run: |
+          {
+            echo "### Hexa Flow iOS Build Summary"
+            echo ""
+            echo "| Setting | Value |"
+            echo "| --- | --- |"
+            echo "| Bundle ID | \`com.hexaflow.game\` |"
+            echo "| Capacitor Version | **Capacitor 8** |"
+            echo "| Version | \`${APP_VER}\` (Build \`${BUILD_NUM}\`) |"
+            echo "| \`GoogleService-Info.plist\` | **${IOS_PLIST_OK}** |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload iOS Simulator Preview (.app.zip)
         uses: actions/upload-artifact@v4

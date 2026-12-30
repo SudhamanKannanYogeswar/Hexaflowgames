@@ -2,7 +2,6 @@
   "appId": "com.hexaflow.game",
   "appName": "Hexa Flow",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "backgroundColor": "#e9e1d4",
   "android": {
     "backgroundColor": "#e9e1d4",
