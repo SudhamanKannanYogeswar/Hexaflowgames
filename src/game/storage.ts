@@ -207,3 +207,25 @@ export function computeMilestoneUnlocks(level: number, current: ThemeId[]): Them
   }
   return Array.from(next);
 }
+
+/**
+ * Erases all Hexa Flow local progress, preferences, stars, profile, and growth keys.
+ * Used by the Play Store & App Store mandatory in-app Delete Account & Data flow.
+ */
+export function clearAllLocalGameData(): void {
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && (key.startsWith('hexa_flow_') || key.startsWith('hexaflow_'))) {
+        toRemove.push(key);
+      }
+    }
+    for (const key of toRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Gracefully ignore private-mode or storage restrictions
+  }
+}
+

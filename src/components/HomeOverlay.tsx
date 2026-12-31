@@ -4,6 +4,7 @@ import {
   Crown,
   Flower2,
   Hash,
+  Map as MapIcon,
   Play,
   Plus,
   Snowflake,
@@ -57,6 +58,8 @@ interface HomeOverlayProps {
   onOpenChest: () => void;
   profile: PlayerProfile;
   onOpenProfile: () => void;
+  onOpenMap: () => void;
+  isTester?: boolean;
 }
 
 function renderMiniEventIcon(icon: ActiveEventState['icon'], color: string) {
@@ -99,6 +102,8 @@ export const HomeOverlay: React.FC<HomeOverlayProps> = ({
   onOpenChest,
   profile,
   onOpenProfile,
+  onOpenMap,
+  isTester = false,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -133,17 +138,29 @@ export const HomeOverlay: React.FC<HomeOverlayProps> = ({
             <button
               type="button"
               onClick={onOpenProfile}
-              aria-label={`Player profile: ${profile.name}`}
-              className="pointer-events-auto arcade-square w-[44px] h-[44px] rounded-[15px] flex items-center justify-center text-white font-extrabold text-sm shrink-0 focus-visible:outline-2"
+              aria-label={`Player profile: ${profile.name}${isTester ? ' (Tester/Admin)' : ''}`}
+              className="pointer-events-auto relative arcade-square w-[44px] h-[44px] rounded-[15px] flex items-center justify-center text-white font-extrabold text-sm shrink-0 focus-visible:outline-2"
               style={
                 {
                   background: profile.avatarColor,
-                  border: '2.5px solid rgba(255,255,255,0.9)',
+                  border: `2.5px solid ${isTester ? '#ffd021' : 'rgba(255,255,255,0.9)'}`,
                   '--key-edge': 'rgba(10,24,62,0.35)',
                 } as React.CSSProperties
               }
             >
               {profile.name.slice(0, 2).toUpperCase()}
+              {isTester && (
+                <span
+                  className="pointer-events-none absolute -top-2 -right-2 w-5 h-5 rounded-full flex items-center justify-center text-white shadow-sm"
+                  style={{
+                    background: 'linear-gradient(180deg, #ffbe2b 0%, #e06100 100%)',
+                    border: '1.5px solid #fff8cc',
+                  }}
+                  aria-hidden="true"
+                >
+                  <Crown size={10} fill="currentColor" />
+                </span>
+              )}
             </button>
 
             <button
@@ -417,23 +434,43 @@ export const HomeOverlay: React.FC<HomeOverlayProps> = ({
             );
           })()}
 
-          <button
-            type="button"
-            onClick={onPlay}
-            aria-label={playLabel}
-            className="pointer-events-auto btn-tactile btn-shine w-full h-[58px] rounded-[24px] font-extrabold text-[1.28rem] tabular-nums flex items-center justify-center gap-2.5 text-white focus-visible:outline-2"
-            style={
-              {
-                background: 'linear-gradient(180deg, #43eb69 0%, #16ad38 100%)',
-                border: '2.5px solid rgba(255,255,255,0.68)',
-                textShadow: '0 2px 0 rgba(8, 86, 26, 0.45)',
-                '--btn-edge': '#0b6b20',
-              } as React.CSSProperties
-            }
-          >
-            <Play size={23} fill="currentColor" />
-            <span>{playLabel}</span>
-          </button>
+          <div className="flex items-center gap-2 w-full">
+            <button
+              type="button"
+              onClick={onPlay}
+              aria-label={playLabel}
+              className="pointer-events-auto btn-tactile btn-shine flex-1 h-[58px] rounded-[24px] font-extrabold text-[1.22rem] tabular-nums flex items-center justify-center gap-2 text-white focus-visible:outline-2"
+              style={
+                {
+                  background: 'linear-gradient(180deg, #43eb69 0%, #16ad38 100%)',
+                  border: '2.5px solid rgba(255,255,255,0.68)',
+                  textShadow: '0 2px 0 rgba(8, 86, 26, 0.45)',
+                  '--btn-edge': '#0b6b20',
+                } as React.CSSProperties
+              }
+            >
+              <Play size={22} fill="currentColor" />
+              <span>{playLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenMap}
+              aria-label="Open level map"
+              className="pointer-events-auto btn-tactile shrink-0 w-[68px] h-[58px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 text-white focus-visible:outline-2"
+              style={
+                {
+                  background: 'linear-gradient(180deg, #3fb4ff 0%, #126be0 100%)',
+                  border: '2.5px solid rgba(255,255,255,0.78)',
+                  textShadow: '0 1.5px 0 rgba(7, 46, 108, 0.45)',
+                  '--btn-edge': '#0a4399',
+                } as React.CSSProperties
+              }
+            >
+              <MapIcon size={20} strokeWidth={2.5} />
+              <span className="text-[10.5px] font-extrabold leading-none">Map</span>
+            </button>
+          </div>
         </div>
 
         {/* Bottom 4-Button Arcade Dock with Chunky 3D Glossy Illustrated Icons */}

@@ -40,6 +40,24 @@ export interface HexCellData {
   stack: number[];
   /** >0 means cell is encased in ice/stone lock and must be unlocked by adjacent clear or bomb. */
   iceHp: number;
+  /** Multi-layer glossy candy Jelly Floor underneath socket (1–2). */
+  frostingHp?: number;
+  /** Spreading molten Chocolate Tar blocking cell (1–2). */
+  tarHp?: number;
+  /** Licorice Swirl Heavy Crate blocking cell (1–3). */
+  crateHp?: number;
+  /** Cross-linked Satin Ribbon locking a stack (1–2). */
+  ribbonHp?: number;
+  /** Disguised Mystery `?` crystal shell hiding stack color until revealed. */
+  mysteryHidden?: boolean;
+  /** Ticking Countdown Bomb move limit on this stack (>0). */
+  countdownMoves?: number;
+  /** Conveyor Portal vortex cell that teleports stacks periodically. */
+  isPortal?: boolean;
+  /** Rising Lava crust temporarily sealing cell. */
+  lavaActive?: boolean;
+  /** Moves remaining before active lava cools back down. */
+  lavaCooldown?: number;
 }
 
 export interface LevelConfig {
@@ -54,6 +72,26 @@ export interface LevelConfig {
   starterStacks: Array<{ q: number; r: number; stack: number[] }>;
   iceCells: Array<{ q: number; r: number; hp: number }>;
   seed: number;
+  /** Number of moves between Frost Pulse re-freezes (0 = disabled). */
+  frostPulseEveryMoves?: number;
+  /** Progress fraction (0..1) after which conveyor surges faster (0 = disabled). */
+  beltSurgeAtPct?: number;
+  /** Whether reinforced ice locks spawn right in ring 1 around center. */
+  coreVaultLocks?: boolean;
+  /** Taller 4–5 tile mixed sandwich stacks for late worlds. */
+  tallStacks?: boolean;
+  /** Candy Crush–style per-World 3D obstacle layouts */
+  frostingCells?: Array<{ q: number; r: number; hp: number }>;
+  tarCells?: Array<{ q: number; r: number; hp: number }>;
+  tarSpreadEveryMoves?: number;
+  crateCells?: Array<{ q: number; r: number; hp: number }>;
+  ribbonCells?: Array<{ q: number; r: number; hp: number }>;
+  mysteryCells?: Array<{ q: number; r: number }>;
+  countdownCells?: Array<{ q: number; r: number; moves: number }>;
+  portalCells?: Array<{ q: number; r: number }>;
+  portalEveryMoves?: number;
+  lavaCells?: Array<{ q: number; r: number }>;
+  lavaEveryMoves?: number;
 }
 
 export interface MergeTransferStep {

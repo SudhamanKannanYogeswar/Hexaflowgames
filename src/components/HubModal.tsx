@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Bell,
   Calendar,
   Check,
   Cloud,
@@ -38,6 +39,7 @@ import {
 } from '../game/cloudSync';
 import { getRankedEntries } from '../game/leaderboard';
 import { SKIN_ORDER, TILE_SKINS } from '../game/skins';
+import { clearAllLocalGameData } from '../game/storage';
 import { THEMES, type ThemeConfig } from '../game/themes';
 import type {
   GameMode,
@@ -75,6 +77,7 @@ interface HubModalProps {
   soundEnabled: boolean;
   hapticStrength: HapticStrength;
   emblemsEnabled: boolean;
+  reminderEnabled?: boolean;
   leaderboard: LeaderboardEntry[];
   activeTheme: ThemeId;
   dailyDateKey: string;
@@ -83,9 +86,11 @@ interface HubModalProps {
   onToggleSound: () => void;
   onSetHapticStrength: (strength: HapticStrength) => void;
   onToggleEmblems: () => void;
+  onToggleReminder?: () => void;
   onResetRotation: () => void;
   onShareBest: () => void;
   onSyncCloud: () => Promise<'ok' | 'quota' | 'error'>;
+  onDataDeleted?: () => void;
   onClose: () => void;
 }
 
@@ -108,6 +113,7 @@ export const HubModal: React.FC<HubModalProps> = ({
   soundEnabled,
   hapticStrength,
   emblemsEnabled,
+  reminderEnabled = false,
   leaderboard,
   activeTheme,
   dailyDateKey,
@@ -116,9 +122,11 @@ export const HubModal: React.FC<HubModalProps> = ({
   onToggleSound,
   onSetHapticStrength,
   onToggleEmblems,
+  onToggleReminder,
   onResetRotation,
   onShareBest,
   onSyncCloud,
+  onDataDeleted,
   onClose,
 }) => {
   const [tab, setTab] = useState<HubTab>(initialTab);
@@ -129,9 +137,11 @@ export const HubModal: React.FC<HubModalProps> = ({
   const [globalError, setGlobalError] = useState<'none' | 'quota' | 'offline'>('none');
   const [syncStatus, setSyncStatus] = useState<'idle' | 'busy' | 'ok' | 'error'>('idle');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteHint, setDeleteHint] = useState<string | null>(null);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const { user, authBusy, authError, signInWithGoogle, signOutUser } = useFirebaseAuth();
+  const { user, authBusy, authError, signInWithGoogle, signOutUser, deleteAccountUser } =
+    useFirebaseAuth();
 
   const loadGlobal = useCallback(async () => {
     const mode = boardMode === 'daily' ? 'daily' : 'classic';
@@ -147,6 +157,7 @@ export const HubModal: React.FC<HubModalProps> = ({
     if (open) {
       setTab(initialTab);
       setConfirmDelete(false);
+      setDeleteHint(null);
     }
   }, [open, initialTab]);
 
@@ -186,15 +197,33 @@ export const HubModal: React.FC<HubModalProps> = ({
 
   const handleDeleteCloud = async () => {
     if (!confirmDelete) {
+      setDeleteHint(null);
       setConfirmDelete(true);
-      window.setTimeout(() => setConfirmDelete(false), 4000);
+      window.setTimeout(() => setConfirmDelete(false), 5000);
       return;
     }
     setSyncStatus('busy');
-    const ok = await deleteCloudUserData(dailyDateKey);
+    setDeleteHint(null);
+    await deleteCloudUserData(dailyDateKey);
+    const res = await deleteAccountUser();
     setConfirmDelete(false);
-    setSyncStatus(ok ? 'idle' : 'error');
-    if (ok && boardScope === 'global') void loadGlobal();
+    if (res === 'requires_recent_login') {
+      setSyncStatus('idle');
+      setDeleteHint('Cloud save cleared. Sign out & back in once to remove your login.');
+      return;
+    }
+    if (res === 'error') {
+      setSyncStatus('error');
+      setDeleteHint('Could not finish account deletion. Try again when online.');
+      return;
+    }
+    clearAllLocalGameData();
+    setSyncStatus('idle');
+    if (onDataDeleted) {
+      onDataDeleted();
+    } else {
+      window.location.reload();
+    }
   };
 
   const pal = getSheetPalette(themeCfg);
@@ -646,6 +675,16 @@ export const HubModal: React.FC<HubModalProps> = ({
             onClick={onToggleEmblems}
           />
 
+          {onToggleReminder && (
+            <SettingsRow
+              icon={<Bell size={18} />}
+              label="Daily streak reminder"
+              active={reminderEnabled}
+              themeCfg={themeCfg}
+              onClick={onToggleReminder}
+            />
+          )}
+
           <button
             type="button"
             onClick={onResetRotation}
@@ -710,7 +749,8 @@ export const HubModal: React.FC<HubModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleDeleteCloud()}
-                    aria-label={confirmDelete ? 'Confirm delete cloud save' : 'Delete cloud save'}
+                    aria-label={confirmDelete ? 'Confirm delete account and data' : 'Delete account and data'}
+                    title={confirmDelete ? 'Tap again to permanently delete account & data' : 'Delete account & data'}
                     className="btn-tactile w-9 h-9 rounded-xl flex items-center justify-center"
                     style={
                       {
@@ -772,6 +812,16 @@ export const HubModal: React.FC<HubModalProps> = ({
               </>
             )}
           </div>
+
+          {(confirmDelete || deleteHint) && (
+            <p
+              className="text-[11px] font-bold px-2 leading-snug"
+              style={{ color: '#c95c3f' }}
+              role="status"
+            >
+              {deleteHint ?? 'Tap the trash icon again to permanently delete your account & all data.'}
+            </p>
+          )}
 
           {/* PWA / Install App */}
           {!isInstalled && isInstallable && (

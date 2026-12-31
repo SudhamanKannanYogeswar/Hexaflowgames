@@ -60,12 +60,13 @@ jobs:
       - name: Build production web bundle
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_ADMOB_TEST_MODE: ${{ vars.VITE_ADMOB_TEST_MODE }}
         run: |
           npm run build
           rm -rf dist/assets/aistudio
 
-      - name: Install Capacitor 8 (Android 16 / API 36 native bridge)
-        run: npm install --no-save --legacy-peer-deps @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+      - name: Install Capacitor 8 & Google AdMob plugin
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor-community/admob@8
 
       - name: Generate Android project, validate Firebase config & set version
         run: |
@@ -101,7 +102,75 @@ jobs:
           echo "APP_VER=${APP_VER}" >> "$GITHUB_ENV"
           echo "BUILD_NUM=${BUILD_NUM}" >> "$GITHUB_ENV"
 
+          ADMOB_APP_ID="ca-app-pub-7279678697929131~6619350711" node -e '
+            const fs = require("fs");
+            const admobAppId = process.env.ADMOB_APP_ID;
+            if (!admobAppId) {
+              console.error("Missing ADMOB_APP_ID env var");
+              process.exit(1);
+            }
+            const stringsPath = "android/app/src/main/res/values/strings.xml";
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+
+            if (!fs.existsSync(stringsPath) || !fs.existsSync(manifestPath)) {
+              console.error("Missing Android strings.xml or AndroidManifest.xml");
+              process.exit(1);
+            }
+
+            let stringsXml = fs.readFileSync(stringsPath, "utf8");
+            if (!stringsXml.includes("name=\"admob_app_id\"")) {
+              if (!stringsXml.includes("</resources>")) {
+                console.error("Invalid strings.xml: missing </resources>");
+                process.exit(1);
+              }
+              stringsXml = stringsXml.replace(
+                "</resources>",
+                `    <string name="admob_app_id">${admobAppId}</string>\n</resources>`
+              );
+              fs.writeFileSync(stringsPath, stringsXml, "utf8");
+            }
+
+            let manifestXml = fs.readFileSync(manifestPath, "utf8");
+            if (!manifestXml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
+              if (!manifestXml.includes("</application>")) {
+                console.error("Invalid AndroidManifest.xml: missing </application>");
+                process.exit(1);
+              }
+              manifestXml = manifestXml.replace(
+                "</application>",
+                `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="@string/admob_app_id" />\n    </application>`
+              );
+            }
+
+            if (!manifestXml.includes("com.google.android.gms.permission.AD_ID")) {
+              if (!manifestXml.includes("</manifest>")) {
+                console.error("Invalid AndroidManifest.xml: missing </manifest>");
+                process.exit(1);
+              }
+              manifestXml = manifestXml.replace(
+                "</manifest>",
+                `    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />\n</manifest>`
+              );
+            }
+
+            fs.writeFileSync(manifestPath, manifestXml, "utf8");
+
+            const verifyManifest = fs.readFileSync(manifestPath, "utf8");
+            if (!verifyManifest.includes("com.google.android.gms.permission.AD_ID")) {
+              console.error("ERROR: AD_ID permission missing after patching AndroidManifest.xml");
+              process.exit(1);
+            }
+            if (!verifyManifest.includes("com.google.android.gms.ads.APPLICATION_ID")) {
+              console.error("ERROR: AdMob APPLICATION_ID meta-data missing after patching AndroidManifest.xml");
+              process.exit(1);
+            }
+            console.log("Verified AndroidManifest.xml includes AD_ID permission and AdMob APPLICATION_ID.");
+          '
+
           npx cap sync android
+
+          echo "=== Verifying AndroidManifest.xml ==="
+          grep -E "AD_ID|APPLICATION_ID" android/app/src/main/AndroidManifest.xml
 
       - name: Apply Hexa Flow adaptive icon & splash
         run: |
@@ -117,13 +186,23 @@ jobs:
           cat android/variables.gradle || true
           grep -E "versionCode|versionName|compileSdk|targetSdk|minSdk" android/app/build.gradle || true
 
-      - name: Build installable Debug APK (phone preview)
+      - name: Build installable Debug APK & extract Debug SHA fingerprints
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            DEBUG_INFO="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android 2>/dev/null || true)"
+            DEBUG_SHA1="$(echo "$DEBUG_INFO" | awk -F'SHA1: ' '/SHA1:/{print $2; exit}' | tr -d '\r')"
+            DEBUG_SHA256="$(echo "$DEBUG_INFO" | awk -F'SHA256: ' '/SHA256:/{print $2; exit}' | tr -d '\r')"
+            echo "DEBUG_SHA1=${DEBUG_SHA1:-unavailable}" >> "$GITHUB_ENV"
+            echo "DEBUG_SHA256=${DEBUG_SHA256:-unavailable}" >> "$GITHUB_ENV"
+          else
+            echo "DEBUG_SHA1=unavailable" >> "$GITHUB_ENV"
+            echo "DEBUG_SHA256=unavailable" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build Play Store AAB bundle (signed if GitHub Secrets are set)
+      - name: Build Play Store AAB bundle & extract Release SHA fingerprints
         working-directory: android
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -131,10 +210,16 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          trap 'rm -f release.jks' EXIT
           ./gradlew bundleRelease --no-daemon
           AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 -d > release.jks
+            REL_INFO="$(keytool -list -v -keystore release.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" 2>/dev/null || true)"
+            REL_SHA1="$(echo "$REL_INFO" | awk -F'SHA1: ' '/SHA1:/{print $2; exit}' | tr -d '\r')"
+            REL_SHA256="$(echo "$REL_INFO" | awk -F'SHA256: ' '/SHA256:/{print $2; exit}' | tr -d '\r')"
+            echo "RELEASE_SHA1=${REL_SHA1:-unavailable}" >> "$GITHUB_ENV"
+            echo "RELEASE_SHA256=${REL_SHA256:-unavailable}" >> "$GITHUB_ENV"
             jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
               -keystore release.jks \
               -storepass "$KEYSTORE_PASS" \
@@ -146,6 +231,8 @@ jobs:
             echo "SIGNED_AAB=true" >> "$GITHUB_ENV"
           else
             echo "Built unsigned app-release.aab. Add ANDROID_KEYSTORE_* secrets to sign automatically for Google Play."
+            echo "RELEASE_SHA1=not-configured" >> "$GITHUB_ENV"
+            echo "RELEASE_SHA256=not-configured" >> "$GITHUB_ENV"
             echo "SIGNED_AAB=false" >> "$GITHUB_ENV"
           fi
 
@@ -160,15 +247,21 @@ jobs:
             echo "| Capacitor / Target SDK | **Capacitor 8 / Android 16 (API 36)** |"
             echo "| Version | \`${APP_VER}\` (\`versionCode ${BUILD_NUM}\`) |"
             echo "| Firebase Config | \`google-services.json\`: **${GOOGLE_SERVICES_OK}** |"
+            echo "| Google AdMob | **Configured** (\`pub-7279678697929131\` · Banner/Interstitial/Rewarded Int/Rewarded) |"
             echo "| Android SHA-1 OAuth | **${HAS_SHA1_OAUTH}** |"
             echo "| Play Store AAB Signed | **${SIGNED_AAB}** |"
-            if [ "${HAS_SHA1_OAUTH}" != "true" ]; then
-              echo ""
-              echo "> **Reminder for Android Google Sign-In:** Add your upload/Play App Signing **SHA-1 & SHA-256** in Firebase Console → \`hexa-stack-games\` → Project Settings → Android, then replace \`mobile/android/google-services.json\`."
-            fi
+            echo ""
+            echo "### SHA Fingerprints (Copy into Firebase Console → \`hexa-stack-games\` → Project Settings → Android \`com.hexaflow.game\`)"
+            echo ""
+            echo "| Key Type | SHA-1 | SHA-256 |"
+            echo "| --- | --- | --- |"
+            echo "| **Release Upload Key** (Play Store \`.aab\`) | \`${RELEASE_SHA1}\` | \`${RELEASE_SHA256}\` |"
+            echo "| **Debug Preview Key** (phone test \`.apk\`) | \`${DEBUG_SHA1}\` | \`${DEBUG_SHA256}\` |"
+            echo ""
             if [ "${SIGNED_AAB}" != "true" ]; then
-              echo ""
-              echo "> **Note:** The APK is ready to install directly on your phone. To upload the \`.aab\` to Google Play, add the 4 \`ANDROID_KEYSTORE_*\` secrets in GitHub Settings → Secrets and variables → Actions."
+              echo "> **To get your Release Upload Key fingerprints:** generate your private \`hexaflow-release.jks\` locally on your computer (never commit it to GitHub), add the 4 \`ANDROID_KEYSTORE_*\` secrets in GitHub Settings → Secrets and variables → Actions, then re-run this workflow. Your Release SHA-1 and SHA-256 will appear in the table above automatically."
+            else
+              echo "> **Next step:** Copy both **Release Upload Key** fingerprints above (plus your **Play App Signing** SHA-1/SHA-256 from Google Play Console) into Firebase Console, download the updated \`google-services.json\`, and replace \`mobile/android/google-services.json\`."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

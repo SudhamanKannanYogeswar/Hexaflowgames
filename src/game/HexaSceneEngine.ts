@@ -1,22 +1,24 @@
 import * as THREE from 'three';
 import { evaluateAchievements } from './achievements';
 import { AudioHapticEngine } from './audio';
-import { BELT_FINISHES, computeBeltFinishUnlocks } from './beltFinishes';
+import { BELT_FINISH_ORDER, BELT_FINISHES, computeBeltFinishUnlocks } from './beltFinishes';
 import { generateChallengeConfig, parseChallengeFromUrl } from './challengeLink';
 import { generateDailyConfig, getTodayKey, getYesterdayKey, STREAK_REWARDS } from './daily';
 import { evaluateActiveEvent, getActiveEventWindow, sanitizeEventProgress } from './events';
 import { countIceCells, hasEmptyCell, planCascade } from './gameLogic';
-import { axialToWorld, HEX_RADIUS, hexKey } from './hexMath';
+import { axialToWorld, getNeighborKeys, HEX_RADIUS, hexKey } from './hexMath';
+import { Obstacle3DLibrary, type ObstacleVisualHandles } from './obstacles3d';
 import { generateConveyorStack, generateLevelConfig } from './levelGenerator';
 import { recordRun } from './leaderboard';
 import { getPlatformBridge } from './platformHooks';
 import { DAILY_QUEST_BONUS_COINS, evaluateDailyQuests, sanitizeDailyQuests } from './quests';
 import { loadStreakFreezeCount, saveStreakFreezeCount } from './retention';
-import { computeSkinMilestoneUnlocks, TILE_SKINS } from './skins';
+import { computeSkinMilestoneUnlocks, SKIN_ORDER, TILE_SKINS } from './skins';
 import { rollSpinReward } from './spinWheel';
 import { computeMilestoneUnlocks, loadSave, persistSave } from './storage';
 import { buildThemeTextures, type ProceduralTextureSet } from './textures';
-import { THEMES, type ThemeConfig } from './themes';
+import { THEME_ORDER, THEMES, type ThemeConfig } from './themes';
+import { getWorldInfoForLevel } from './worldMap';
 import {
   BOMB_COLOR,
   BOOSTER_COSTS,
@@ -141,6 +143,7 @@ interface CellVisual {
   hitMesh: THREE.Mesh;
   stackShadowMesh: THREE.Mesh;
   iceGroup: THREE.Group;
+  obstacles: ObstacleVisualHandles;
   tileMeshes: THREE.Group[];
   bounceVel: number;
   bounceOffset: number;
@@ -389,6 +392,7 @@ export class HexaSceneEngine {
 
   // Theme Materials & Textures
   private textures: ProceduralTextureSet | null = null;
+  private obstacleLib!: Obstacle3DLibrary;
   private tileMats: THREE.MeshPhysicalMaterial[] = [];
   private emblemMats: THREE.MeshStandardMaterial[] = [];
   private rimMats: THREE.MeshStandardMaterial[] = [];
@@ -520,6 +524,8 @@ export class HexaSceneEngine {
   private secondChanceUsed = false;
   private isResolving = false;
   private popupIdCounter = 1;
+  private beltSurgeAnnounced = false;
+  private lastAppliedEraIndex = -1;
 
   // Animations & Micro-shake
   private flyingAnims: FlyingTileAnim[] = [];
@@ -673,6 +679,7 @@ export class HexaSceneEngine {
       );
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.obstacleLib = new Obstacle3DLibrary(this.isSoftwareGl);
 
       const dom = this.renderer.domElement;
       dom.style.width = '100%';
@@ -1148,9 +1155,16 @@ export class HexaSceneEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = buildThemeTextures(theme, maxAniso);
 
-    // Studio gradient backdrop with soft floating hex bokeh, matching horizon fog, and 3-point rig
+    const worldInfo = this.mode === 'classic' ? getWorldInfoForLevel(this.level) : null;
+    const worldTheme = worldInfo && worldInfo.eraIndex > 0 ? worldInfo.tileTheme : null;
+    this.lastAppliedEraIndex = worldInfo ? worldInfo.eraIndex : -1;
+
     this.scene.background = this.textures.backdropMap;
-    this.scene.fog = new THREE.Fog(theme.fogColor, theme.fogNear, theme.fogFar);
+    this.scene.fog = new THREE.Fog(
+      worldTheme ? worldTheme.fogTint : theme.fogColor,
+      theme.fogNear,
+      theme.fogFar
+    );
     this.scene.environmentIntensity = theme.isDark ? 0.68 : 0.48;
     this.renderer.toneMappingExposure = theme.exposure;
 
@@ -1159,8 +1173,8 @@ export class HexaSceneEngine {
     this.hemiLight.color.set(theme.hemiSky);
     this.hemiLight.groundColor.set(theme.hemiGround);
     this.hemiLight.intensity = theme.hemiIntensity;
-    this.rimLight.color.set(theme.rimColor);
-    this.rimLight.intensity = theme.rimIntensity;
+    this.rimLight.color.set(worldTheme ? worldTheme.rimColor : theme.rimColor);
+    this.rimLight.intensity = worldTheme ? Math.max(theme.rimIntensity, 0.92) : theme.rimIntensity;
 
     // Soft studio shadow-catching floor blended subtly over the vibrant gradient backdrop
     this.tableMat.map = this.textures.tableMap;
@@ -1176,14 +1190,16 @@ export class HexaSceneEngine {
     this.boardBaseMat.metalness = theme.isDark ? 0.22 : 0.04;
     this.boardBaseMat.clearcoat = 0.88;
     this.boardBaseMat.clearcoatRoughness = 0.14;
-    this.boardTrimMat.color.set(beltFinish.trimColor ?? theme.boardTrim);
+    this.boardTrimMat.color.set(
+      beltFinish.trimColor ?? (worldTheme ? worldTheme.boardTrim : theme.boardTrim)
+    );
     this.boardTrimMat.roughness = beltFinish.trimColor ? beltFinish.railRoughness : 0.18;
     this.boardTrimMat.metalness = beltFinish.trimColor ? beltFinish.railMetalness : theme.isDark ? 0.65 : 0.35;
     this.boardTrayMat.color.set(theme.boardTray);
 
-    this.iceMat.color.set(theme.iceColor);
-    this.iceMat.emissive.set(theme.iceEmissive);
-    this.iceMat.emissiveIntensity = theme.isDark ? 0.52 : 0.18;
+    this.iceMat.color.set(worldTheme ? worldTheme.iceColor : theme.iceColor);
+    this.iceMat.emissive.set(worldTheme ? worldTheme.iceEmissive : theme.iceEmissive);
+    this.iceMat.emissiveIntensity = theme.isDark ? 0.52 : 0.24;
     this.iceMat.transmission = this.isSoftwareGl ? 0 : theme.useFrostedGlass ? 0.36 : 0.22;
     this.iceMat.opacity = theme.isDark ? 0.78 : 0.84;
     this.iceMat.needsUpdate = true;
@@ -1231,8 +1247,9 @@ export class HexaSceneEngine {
     const porcelainTint = new THREE.Color('#fffaf0');
     for (let i = 0; i < 6; i++) {
       const sw = theme.tiles[i];
+      const worldHex = worldTheme ? worldTheme.tiles[i] : sw.color;
       const mat = this.tileMats[i];
-      mat.color.set(sw.color);
+      mat.color.set(worldHex);
       // Distinct, unmistakable 3D skin finishes while keeping all 6 colors readable!
       if (skin.id === 'obsidian') {
         mat.color.lerp(obsidianTint, 0.46);
@@ -1666,6 +1683,10 @@ export class HexaSceneEngine {
     if (colorIdx === WILD_COLOR) return '#ffd166';
     if (colorIdx === BOMB_COLOR) return '#ff6b4a';
     const safeIdx = ((colorIdx % 6) + 6) % 6;
+    if (this.mode === 'classic') {
+      const world = getWorldInfoForLevel(this.level);
+      if (world.eraIndex > 0) return world.tileTheme.tiles[safeIdx];
+    }
     return THEMES[this.themeId].tiles[safeIdx].color;
   }
 
@@ -2009,17 +2030,33 @@ export class HexaSceneEngine {
     cap.receiveShadow = true;
     iceGroup.add(cap);
 
-    // Sculpted 3D metallic padlock clasp perched crisply on top (matches Reference Screens 2 & 3!)
+    // Sculpted 3D metallic padlock clasp scaled & tinted unmistakably by armor HP (1–4+)
+    const isHeavyVault = hp >= 4;
+    const isRubyLock = hp === 3;
     const isGold = hp >= 2;
     const lockGroup = new THREE.Group();
     const lockBodyGeo = new THREE.BoxGeometry(0.46, 0.36, 0.16);
+    const lockColor = isHeavyVault
+      ? '#262b3d'
+      : isRubyLock
+        ? '#e11d48'
+        : isGold
+          ? '#ffbe1a'
+          : '#d6f0ff';
+    const lockEmissive = isHeavyVault
+      ? '#f43f5e'
+      : isRubyLock
+        ? '#881337'
+        : isGold
+          ? '#b35c00'
+          : '#0284c7';
     const lockBodyMat = new THREE.MeshPhysicalMaterial({
-      color: isGold ? '#ffbe1a' : '#d6f0ff',
+      color: lockColor,
       roughness: 0.2,
-      metalness: isGold ? 0.72 : 0.35,
+      metalness: isHeavyVault ? 0.85 : isGold ? 0.72 : 0.35,
       clearcoat: 0.9,
-      emissive: new THREE.Color(isGold ? '#b35c00' : '#0284c7'),
-      emissiveIntensity: isGold ? 0.16 : 0.2,
+      emissive: new THREE.Color(lockEmissive),
+      emissiveIntensity: isHeavyVault ? 0.32 : isGold ? 0.18 : 0.2,
     });
     const body = new THREE.Mesh(lockBodyGeo, lockBodyMat);
     body.position.y = 0.0;
@@ -2028,7 +2065,7 @@ export class HexaSceneEngine {
     // U-shaped metallic padlock shackle arch
     const shackleGeo = new THREE.TorusGeometry(0.14, 0.044, 8, 16, Math.PI);
     const shackleMat = new THREE.MeshStandardMaterial({
-      color: isGold ? '#fff2b8' : '#ffffff',
+      color: isHeavyVault ? '#ffd021' : isRubyLock ? '#ffe4e6' : isGold ? '#fff2b8' : '#ffffff',
       roughness: 0.18,
       metalness: 0.85,
     });
@@ -2037,7 +2074,9 @@ export class HexaSceneEngine {
     lockGroup.add(shackle);
 
     // Dark keyhole silhouette on front face for unmistakable instant readability
-    const holeMat = new THREE.MeshBasicMaterial({ color: isGold ? '#3b1f00' : '#0c3b66' });
+    const holeMat = new THREE.MeshBasicMaterial({
+      color: isHeavyVault ? '#ffd021' : isRubyLock ? '#4c0519' : isGold ? '#3b1f00' : '#0c3b66',
+    });
     const holeTop = new THREE.Mesh(new THREE.CircleGeometry(0.055, 12), holeMat);
     holeTop.position.set(0, 0.025, 0.085);
     lockGroup.add(holeTop);
@@ -2045,16 +2084,29 @@ export class HexaSceneEngine {
     holeStem.position.set(0, -0.045, 0.085);
     lockGroup.add(holeStem);
 
-    // Tilt gracefully toward the player camera so the gold lock always reads clearly!
+    // Small armored bolt studs showing multi-HP lock strength visually
+    if (hp >= 2) {
+      const pipCount = Math.min(4, hp);
+      const pipGeo = new THREE.SphereGeometry(0.036, 8, 8);
+      const pipMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+      const spacing = 0.11;
+      for (let p = 0; p < pipCount; p++) {
+        const pip = new THREE.Mesh(pipGeo, pipMat);
+        pip.position.set((p - (pipCount - 1) / 2) * spacing, 0.34, 0.02);
+        lockGroup.add(pip);
+      }
+    }
+
+    // Tilt gracefully toward the player camera so lock strength always reads clearly!
     lockGroup.position.set(0, 0.56, 0.14);
     lockGroup.rotation.x = -0.58;
     iceGroup.add(lockGroup);
 
-    // Extra inner frost core if HP >= 2
+    // Extra inner frost/armor core if HP >= 2
     if (isGold) {
       const core = new THREE.Mesh(this.iceCapGeo, this.iceMat);
-      core.scale.set(0.62, 0.52, 0.62);
-      core.position.y = 0.12;
+      core.scale.set(hp >= 3 ? 0.78 : 0.62, hp >= 3 ? 0.68 : 0.52, hp >= 3 ? 0.78 : 0.62);
+      core.position.y = hp >= 3 ? 0.16 : 0.12;
       iceGroup.add(core);
     }
   }
@@ -2084,6 +2136,13 @@ export class HexaSceneEngine {
     this.lastFeverUiTickSec = 0;
     this.secondChanceUsed = false;
     this.isResolving = false;
+    this.beltSurgeAnnounced = false;
+
+    // Auto-sync 3D tile colors & arena atmosphere when crossing into a new 100-level World
+    const nextEra = this.mode === 'classic' ? getWorldInfoForLevel(this.level).eraIndex : -1;
+    if (nextEra !== this.lastAppliedEraIndex) {
+      this.applyTheme(this.themeId, true);
+    }
 
     const theme = THEMES[this.themeId];
     let maxX = 0;
@@ -2175,6 +2234,9 @@ export class HexaSceneEngine {
       this.buildIceVisual(iceGroup, iceHp);
       socketGroup.add(iceGroup);
 
+      const obstacles = this.obstacleLib.createHandles();
+      socketGroup.add(obstacles.root);
+
       const hitMat = new THREE.MeshBasicMaterial({ visible: false });
       const hitMesh = new THREE.Mesh(this.hitCylinderGeo, hitMat);
       hitMesh.userData.cellKey = key;
@@ -2192,6 +2254,7 @@ export class HexaSceneEngine {
         hitMesh,
         stackShadowMesh,
         iceGroup,
+        obstacles,
         tileMeshes: [],
         bounceVel: 0,
         bounceOffset: 0,
@@ -2202,6 +2265,46 @@ export class HexaSceneEngine {
       };
       this.rebuildCellTileMeshes(cv);
       this.cells.set(key, cv);
+    }
+
+    // Populate Candy Crush–style 3D World obstacles (only on fresh classic runs)
+    if (!canRestore && this.mode === 'classic') {
+      this.levelConfig.frostingCells?.forEach((fc) => {
+        const cv = this.cells.get(hexKey(fc.q, fc.r));
+        if (cv) cv.data.frostingHp = fc.hp;
+      });
+      this.levelConfig.tarCells?.forEach((tc) => {
+        const cv = this.cells.get(hexKey(tc.q, tc.r));
+        if (cv && cv.data.iceHp === 0) cv.data.tarHp = tc.hp;
+      });
+      this.levelConfig.crateCells?.forEach((cc) => {
+        const cv = this.cells.get(hexKey(cc.q, cc.r));
+        if (cv && cv.data.iceHp === 0 && !cv.data.tarHp) cv.data.crateHp = cc.hp;
+      });
+      this.levelConfig.ribbonCells?.forEach((rc) => {
+        const cv = this.cells.get(hexKey(rc.q, rc.r));
+        if (cv && cv.data.stack.length > 0) cv.data.ribbonHp = rc.hp;
+      });
+      this.levelConfig.mysteryCells?.forEach((mc) => {
+        const cv = this.cells.get(hexKey(mc.q, mc.r));
+        if (cv && cv.data.stack.length > 0 && !cv.data.ribbonHp) cv.data.mysteryHidden = true;
+      });
+      this.levelConfig.countdownCells?.forEach((cc) => {
+        const cv = this.cells.get(hexKey(cc.q, cc.r));
+        if (cv && cv.data.stack.length > 0) cv.data.countdownMoves = cc.moves;
+      });
+      this.levelConfig.portalCells?.forEach((pc) => {
+        const cv = this.cells.get(hexKey(pc.q, pc.r));
+        if (cv) cv.data.isPortal = true;
+      });
+      this.levelConfig.lavaCells?.forEach((lc) => {
+        const cv = this.cells.get(hexKey(lc.q, lc.r));
+        if (cv && cv.data.iceHp === 0 && cv.data.stack.length === 0) {
+          cv.data.lavaActive = true;
+          cv.data.lavaCooldown = 3;
+        }
+      });
+      this.cells.forEach((cv) => this.syncCellObstacles(cv));
     }
 
     this.buildPedestal(maxX, maxZ);
@@ -2238,6 +2341,20 @@ export class HexaSceneEngine {
       for (let i = 0; i < 3; i++) {
         this.setBayStack(i, this.spawnNextStack(), true, i * 0.65);
       }
+      if (this.mode === 'classic' && this.level >= 50 && this.level % 50 === 0) {
+        const isWorldBoss = this.level % 100 === 0;
+        this.schedule(() => {
+          this.emitWorldPopup(
+            0,
+            BASE_SURFACE_Y + 1.55,
+            0.4,
+            isWorldBoss ? 'WORLD BOSS!' : 'MINI BOSS!',
+            isWorldBoss ? '#ffd021' : '#ff6b4a',
+            true
+          );
+          this.audio.playClearChord(isWorldBoss ? 4 : 3);
+        }, 420);
+      }
     }
 
     this.updateCameraFraming(maxX, maxZ);
@@ -2259,15 +2376,60 @@ export class HexaSceneEngine {
     return stack;
   }
 
+  private syncCellObstacles(cv: CellVisual): void {
+    if (!this.obstacleLib || !cv.obstacles) return;
+    this.obstacleLib.sync(cv.obstacles, {
+      frostingHp: cv.data.frostingHp ?? 0,
+      tarHp: cv.data.tarHp ?? 0,
+      crateHp: cv.data.crateHp ?? 0,
+      ribbonHp: cv.data.ribbonHp ?? 0,
+      mysteryHidden: Boolean(cv.data.mysteryHidden),
+      countdownMoves: cv.data.countdownMoves ?? 0,
+      isPortal: Boolean(cv.data.isPortal),
+      lavaActive: Boolean(cv.data.lavaActive),
+      lavaCooldown: cv.data.lavaCooldown ?? 0,
+      stackHeight: cv.data.stack.length,
+    });
+  }
+
+  private isCellBlocked(cv: CellVisual): boolean {
+    return (
+      cv.data.iceHp > 0 ||
+      (cv.data.tarHp ?? 0) > 0 ||
+      (cv.data.crateHp ?? 0) > 0 ||
+      Boolean(cv.data.lavaActive)
+    );
+  }
+
+  private hasActiveObstacle(cv: CellVisual): boolean {
+    return (
+      cv.data.iceHp > 0 ||
+      (cv.data.frostingHp ?? 0) > 0 ||
+      (cv.data.tarHp ?? 0) > 0 ||
+      (cv.data.crateHp ?? 0) > 0 ||
+      (cv.data.ribbonHp ?? 0) > 0 ||
+      Boolean(cv.data.mysteryHidden) ||
+      (cv.data.countdownMoves ?? 0) > 0 ||
+      Boolean(cv.data.lavaActive)
+    );
+  }
+
   private buildLogicCellMap(): Map<string, HexCellData> {
     const m = new Map<string, HexCellData>();
     this.cells.forEach((cv, key) => {
+      const effectivelyLocked =
+        cv.data.iceHp > 0 ||
+        (cv.data.tarHp ?? 0) > 0 ||
+        (cv.data.crateHp ?? 0) > 0 ||
+        (cv.data.ribbonHp ?? 0) > 0 ||
+        Boolean(cv.data.mysteryHidden) ||
+        Boolean(cv.data.lavaActive);
       m.set(key, {
         key: cv.data.key,
         q: cv.data.q,
         r: cv.data.r,
         stack: [...cv.data.stack],
-        iceHp: cv.data.iceHp,
+        iceHp: effectivelyLocked ? Math.max(1, cv.data.iceHp) : 0,
       });
     });
     return m;
@@ -2289,6 +2451,7 @@ export class HexaSceneEngine {
       cv.stackShadowMesh.scale.set(shScale, 1, shScale);
       cv.stackShadowMesh.position.set(-0.08 - len * 0.032, 0.095, 0.1 + len * 0.038);
     }
+    this.syncCellObstacles(cv);
   }
 
   private setBayStack(index: number, stack: number[] | null, slideIn = false, delayOffset = 0): void {
@@ -2444,7 +2607,7 @@ export class HexaSceneEngine {
       if (hits.length > 0) {
         const key = hits[0].object.userData.cellKey as string;
         const cv = this.cells.get(key);
-        if (cv && cv.data.iceHp === 0 && cv.data.stack.length > 0) {
+        if (cv && (cv.data.stack.length > 0 || this.hasActiveObstacle(cv))) {
           this.executeHammerOnCell(cv);
         } else {
           this.audio.playInvalidDrop();
@@ -2625,7 +2788,7 @@ export class HexaSceneEngine {
     let bestDist = 1.28; // forgiving magnetic snap radius
     this.boardPivot.updateMatrixWorld();
     this.cells.forEach((cv, key) => {
-      if (cv.data.iceHp > 0 || cv.data.stack.length > 0) return;
+      if (this.isCellBlocked(cv) || cv.data.stack.length > 0) return;
       _v3c.set(cv.worldX, BASE_SURFACE_Y, cv.worldZ);
       this.boardPivot.localToWorld(_v3c);
       const dx = this.dragTargetPos.x - _v3c.x;
@@ -2687,6 +2850,230 @@ export class HexaSceneEngine {
 
     // Plan deterministic auto-merge & 10+ domino-flip cascade!
     this.runCascadeFrom(cv.data.key);
+
+    // Real World 2+ Blocker: Periodic Frost Pulse re-freezes 1 open cell if ice remains
+    const pulseEvery = this.levelConfig.frostPulseEveryMoves ?? 0;
+    if (
+      this.mode === 'classic' &&
+      this.phase === 'playing' &&
+      pulseEvery > 0 &&
+      this.moves % pulseEvery === 0 &&
+      countIceCells(this.buildLogicCellMap()) > 0
+    ) {
+      this.triggerFrostPulse(cv.data.key);
+    }
+
+    // Trigger Candy Crush–style per-move 3D obstacles
+    if (this.mode === 'classic' && this.phase === 'playing') {
+      this.processWorldObstaclesAfterMove(cv);
+    }
+  }
+
+  private processWorldObstaclesAfterMove(placedCv: CellVisual): void {
+    // 1. Reveal any adjacent Mystery `?` crystal stacks with a dramatic burst
+    getNeighborKeys(placedCv.data.q, placedCv.data.r).forEach((nk) => {
+      const ncv = this.cells.get(nk);
+      if (ncv && ncv.data.mysteryHidden) {
+        ncv.data.mysteryHidden = false;
+        ncv.bounceVel = Math.max(ncv.bounceVel, 2.8);
+        ncv.squashScale = 0.84;
+        this.syncCellObstacles(ncv);
+        this.boardLocalToWorld(ncv.worldX, BASE_SURFACE_Y + 0.65, ncv.worldZ, _v3c);
+        this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#a855f7', 16, 4.0);
+        this.spawnShockwave(_v3c.x, BASE_SURFACE_Y + 0.2, _v3c.z, '#fde047', 2.4);
+        this.audio.playWildTransform();
+        this.emitWorldPopup(ncv.worldX, BASE_SURFACE_Y + 1.0, ncv.worldZ, 'REVEALED!', '#c084fc', true);
+      }
+    });
+
+    // 2. Tick active 3D Countdown Bomb orbs
+    this.cells.forEach((cell) => {
+      if ((cell.data.countdownMoves ?? 0) > 0) {
+        if (cell.data.stack.length === 0) {
+          cell.data.countdownMoves = 0;
+          this.syncCellObstacles(cell);
+          return;
+        }
+        cell.data.countdownMoves = (cell.data.countdownMoves ?? 1) - 1;
+        if (cell.data.countdownMoves <= 0) {
+          // Detonates into a scorched Chocolate Tar hazard + camera shake!
+          cell.data.countdownMoves = 0;
+          cell.data.stack = [];
+          cell.data.tarHp = Math.min(2, (cell.data.tarHp ?? 0) + 1);
+          this.shakeIntensity = 0.18;
+          this.rebuildCellTileMeshes(cell);
+          this.boardLocalToWorld(cell.worldX, BASE_SURFACE_Y + 0.45, cell.worldZ, _v3c);
+          this.spawnShockwave(_v3c.x, BASE_SURFACE_Y + 0.18, _v3c.z, '#ef4444', 4.6);
+          this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#f97316', 24, 5.2);
+          this.audio.playBombBlast();
+          this.emitWorldPopup(cell.worldX, BASE_SURFACE_Y + 1.05, cell.worldZ, 'BOOM! TAR', '#ff5a5f', true);
+        } else {
+          if (cell.data.countdownMoves <= 3) {
+            cell.bounceVel = Math.max(cell.bounceVel, 2.0);
+          }
+          this.syncCellObstacles(cell);
+        }
+      }
+    });
+
+    // 3. Spread Molten Chocolate Tar every N moves (never soft-locks: keeps >= 3 empty cells)
+    const tarEvery = this.levelConfig.tarSpreadEveryMoves ?? 0;
+    if (tarEvery > 0 && this.moves % tarEvery === 0) {
+      const tarSources: CellVisual[] = [];
+      const openCount: CellVisual[] = [];
+      this.cells.forEach((cell) => {
+        if ((cell.data.tarHp ?? 0) > 0) tarSources.push(cell);
+        if (!this.isCellBlocked(cell) && cell.data.stack.length === 0) openCount.push(cell);
+      });
+      if (tarSources.length > 0 && openCount.length >= 4) {
+        const adjTargets: CellVisual[] = [];
+        for (const src of tarSources) {
+          for (const nk of getNeighborKeys(src.data.q, src.data.r)) {
+            const ncv = this.cells.get(nk);
+            if (ncv && !this.isCellBlocked(ncv) && ncv.data.stack.length === 0 && ncv.data.key !== placedCv.data.key) {
+              adjTargets.push(ncv);
+            }
+          }
+        }
+        if (adjTargets.length > 0) {
+          const target = adjTargets[Math.floor(Math.random() * adjTargets.length)];
+          target.data.tarHp = 1;
+          target.bounceVel = Math.max(target.bounceVel, 2.4);
+          this.syncCellObstacles(target);
+          this.boardLocalToWorld(target.worldX, BASE_SURFACE_Y + 0.3, target.worldZ, _v3c);
+          this.spawnShockwave(_v3c.x, BASE_SURFACE_Y + 0.16, _v3c.z, '#9a3412', 2.4);
+          this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#7c2d12', 12, 2.8);
+          this.emitWorldPopup(target.worldX, BASE_SURFACE_Y + 0.9, target.worldZ, 'TAR SPREAD', '#fb923c', true);
+        }
+      }
+    }
+
+    // 4. Conveyor Vortex Portals warp occupied stacks every N moves
+    const portalEvery = this.levelConfig.portalEveryMoves ?? 0;
+    if (portalEvery > 0 && this.moves % portalEvery === 0) {
+      const portals: CellVisual[] = [];
+      this.cells.forEach((cell) => {
+        if (cell.data.isPortal && !this.isCellBlocked(cell)) portals.push(cell);
+      });
+      if (portals.length >= 2 && portals[0].data.stack.length !== portals[1].data.stack.length) {
+        const a = portals[0];
+        const b = portals[1];
+        const tmpStack = [...a.data.stack];
+        a.data.stack = [...b.data.stack];
+        b.data.stack = tmpStack;
+        a.bounceVel = 2.6;
+        b.bounceVel = 2.6;
+        this.rebuildCellTileMeshes(a);
+        this.rebuildCellTileMeshes(b);
+        this.boardLocalToWorld(a.worldX, BASE_SURFACE_Y + 0.4, a.worldZ, _v3c);
+        this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#22d3ee', 14, 3.8);
+        this.boardLocalToWorld(b.worldX, BASE_SURFACE_Y + 0.4, b.worldZ, _v3c);
+        this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#e879f9', 14, 3.8);
+        this.emitWorldPopup(b.worldX, BASE_SURFACE_Y + 1.0, b.worldZ, 'WARP!', '#22d3ee', true);
+      }
+    }
+
+    // 5. Rising Lava Floor cycles crust cooling & erupting
+    const lavaEvery = this.levelConfig.lavaEveryMoves ?? 0;
+    if (lavaEvery > 0 && this.moves % lavaEvery === 0) {
+      this.levelConfig.lavaCells?.forEach((lc) => {
+        const cell = this.cells.get(hexKey(lc.q, lc.r));
+        if (!cell) return;
+        if (cell.data.lavaActive) {
+          cell.data.lavaActive = false;
+          this.syncCellObstacles(cell);
+          this.boardLocalToWorld(cell.worldX, BASE_SURFACE_Y + 0.25, cell.worldZ, _v3c);
+          this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#94a3b8', 10, 2.2);
+        } else if (!this.isCellBlocked(cell) && cell.data.stack.length === 0 && cell.data.key !== placedCv.data.key) {
+          cell.data.lavaActive = true;
+          cell.bounceVel = 2.2;
+          this.syncCellObstacles(cell);
+          this.boardLocalToWorld(cell.worldX, BASE_SURFACE_Y + 0.3, cell.worldZ, _v3c);
+          this.spawnShockwave(_v3c.x, BASE_SURFACE_Y + 0.16, _v3c.z, '#f97316', 2.6);
+          this.emitWorldPopup(cell.worldX, BASE_SURFACE_Y + 0.9, cell.worldZ, 'LAVA!', '#fb923c', true);
+        }
+      });
+    }
+  }
+
+  private damageCellObstacles(cv: CellVisual, includeUnderlayJelly: boolean): void {
+    let changed = false;
+    if (includeUnderlayJelly && (cv.data.frostingHp ?? 0) > 0) {
+      cv.data.frostingHp = (cv.data.frostingHp ?? 1) - 1;
+      changed = true;
+      this.score += 35;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.25, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#f472b6', 14, 3.8);
+      this.emitWorldPopup(cv.worldX, BASE_SURFACE_Y + 0.85, cv.worldZ, 'JELLY!', '#f472b6', false);
+    }
+    if (includeUnderlayJelly && (cv.data.countdownMoves ?? 0) > 0) {
+      cv.data.countdownMoves = 0;
+      changed = true;
+      this.score += 60;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.55, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#fde047', 16, 4.4);
+      this.emitWorldPopup(cv.worldX, BASE_SURFACE_Y + 1.1, cv.worldZ, 'DEFUSED!', '#fde047', true);
+    }
+    if ((cv.data.tarHp ?? 0) > 0) {
+      cv.data.tarHp = (cv.data.tarHp ?? 1) - 1;
+      changed = true;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.35, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#7c2d12', 14, 3.8);
+    }
+    if ((cv.data.crateHp ?? 0) > 0) {
+      cv.data.crateHp = (cv.data.crateHp ?? 1) - 1;
+      changed = true;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.45, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#fbbf24', 16, 4.2);
+    }
+    if ((cv.data.ribbonHp ?? 0) > 0) {
+      cv.data.ribbonHp = (cv.data.ribbonHp ?? 1) - 1;
+      changed = true;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.45, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#f43f5e', 14, 3.8);
+    }
+    if (cv.data.mysteryHidden) {
+      cv.data.mysteryHidden = false;
+      changed = true;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.55, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#a855f7', 16, 4.0);
+    }
+    if (cv.data.lavaActive) {
+      cv.data.lavaActive = false;
+      changed = true;
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.3, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, '#f97316', 14, 3.4);
+    }
+    if (changed) {
+      cv.bounceVel = Math.max(cv.bounceVel, 2.2);
+      this.syncCellObstacles(cv);
+    }
+  }
+
+  private damageAdjacentObstacles(centerCv: CellVisual): void {
+    getNeighborKeys(centerCv.data.q, centerCv.data.r).forEach((nk) => {
+      const ncv = this.cells.get(nk);
+      if (ncv) this.damageCellObstacles(ncv, false);
+    });
+  }
+
+  private triggerFrostPulse(excludeKey: string): void {
+    const emptyCells: CellVisual[] = [];
+    this.cells.forEach((cv) => {
+      if (!this.isCellBlocked(cv) && cv.data.stack.length === 0 && cv.data.key !== excludeKey) {
+        emptyCells.push(cv);
+      }
+    });
+    // Never soft-lock the player: keep at least 3 open empty cells free!
+    if (emptyCells.length < 4) return;
+    const pick = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+    pick.data.iceHp = 1;
+    this.buildIceVisual(pick.iceGroup, 1);
+    this.boardLocalToWorld(pick.worldX, BASE_SURFACE_Y + 0.16, pick.worldZ, _v3c);
+    this.spawnShockwave(_v3c.x, BASE_SURFACE_Y + 0.16, _v3c.z, '#66e0ff', 2.8);
+    this.spawnBurst(_v3c.x, _v3c.y + 0.1, _v3c.z, '#8ae8ff', 10, 2.4);
+    this.audio.playIceBreak();
+    this.emitWorldPopup(pick.worldX, BASE_SURFACE_Y + 0.9, pick.worldZ, 'FROST PULSE', '#66e0ff', true);
   }
 
   private advanceBayAfterPlacement(usedBayIdx: number): void {
@@ -2872,6 +3259,8 @@ export class HexaSceneEngine {
       if (centerCv) {
         this.boardLocalToWorld(centerCv.worldX, BASE_SURFACE_Y + 0.14, centerCv.worldZ, _v3c);
         this.spawnShockwave(_v3c.x, _v3c.y, _v3c.z, '#ff6b4a', 5.2);
+        this.damageCellObstacles(centerCv, true);
+        this.damageAdjacentObstacles(centerCv);
       }
 
       this.recordQuestProgress('playBomb', 1);
@@ -3039,6 +3428,10 @@ export class HexaSceneEngine {
         });
       }
 
+      // Crack Jelly/Defuse Bomb under cleared stack + hit adjacent Candy Crush obstacles!
+      this.damageCellObstacles(cv, true);
+      this.damageAdjacentObstacles(cv);
+
       // Unlock adjacent ice cells!
       if (cl.unlockedIceKeys.length > 0) {
         this.recordQuestProgress('breakIce', cl.unlockedIceKeys.length);
@@ -3119,7 +3512,15 @@ export class HexaSceneEngine {
         this.lastRewardCoins = 50 + comboBonus + speedBonus + luckyBonus;
         this.coins += this.lastRewardCoins;
       } else {
-        const baseCoins = 30 + this.level * 6;
+        const ascensionTier =
+          this.level >= 1001 ? Math.floor((this.level - 1001) / 100) + 1 : 0;
+        const bossBonus =
+          this.level >= 100 && this.level % 100 === 0
+            ? 250
+            : this.level >= 50 && this.level % 50 === 0
+              ? 100
+              : 0;
+        const baseCoins = Math.min(260, 30 + this.level * 4) + ascensionTier * 15 + bossBonus;
         this.lastRewardCoins = baseCoins + comboBonus + speedBonus + luckyBonus;
         this.coins += this.lastRewardCoins;
         this.winStreak += 1;
@@ -3222,21 +3623,28 @@ export class HexaSceneEngine {
     this.setHoveredCell(null, false);
 
     const theme = THEMES[this.themeId];
-    const colorIdx = cv.data.stack[cv.data.stack.length - 1] ?? 0;
-    const burstHex = this.tileColorHex(colorIdx);
-
-    this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.5, cv.worldZ, _v3c);
-    this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, burstHex, 26, 5.2);
     this.audio.playHammerSmash();
-    this.shakeIntensity = 0.1;
+    this.shakeIntensity = 0.12;
 
-    cv.data.stack = [];
-    this.rebuildCellTileMeshes(cv);
+    if (cv.data.iceHp > 0) {
+      cv.data.iceHp = Math.max(0, cv.data.iceHp - 1);
+      this.buildIceVisual(cv.iceGroup, cv.data.iceHp);
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.45, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, theme.iceColor, 20, 4.8);
+    } else if (this.hasActiveObstacle(cv)) {
+      this.damageCellObstacles(cv, true);
+    } else {
+      const colorIdx = cv.data.stack[cv.data.stack.length - 1] ?? 0;
+      const burstHex = this.tileColorHex(colorIdx);
+      this.boardLocalToWorld(cv.worldX, BASE_SURFACE_Y + 0.5, cv.worldZ, _v3c);
+      this.spawnBurst(_v3c.x, _v3c.y, _v3c.z, burstHex, 26, 5.2);
+      cv.data.stack = [];
+      this.rebuildCellTileMeshes(cv);
+    }
 
     if (this.phase === 'lost') this.phase = 'playing';
     this.saveProgress();
     this.emitHud(true);
-    void theme;
   }
 
   /** Near-miss Second Chance: clears 2 random occupied stacks to save the run. */
@@ -3752,6 +4160,9 @@ export class HexaSceneEngine {
       this.buildIceVisual(iceGroup, cellData.iceHp);
       socketGroup.add(iceGroup);
 
+      const obstacles = this.obstacleLib.createHandles();
+      socketGroup.add(obstacles.root);
+
       const hitMat = new THREE.MeshBasicMaterial({ visible: false });
       const hitMesh = new THREE.Mesh(this.hitCylinderGeo, hitMat);
       hitMesh.userData.cellKey = c.key;
@@ -3769,6 +4180,7 @@ export class HexaSceneEngine {
         hitMesh,
         stackShadowMesh,
         iceGroup,
+        obstacles,
         tileMeshes: [],
         bounceVel: 0,
         bounceOffset: 0,
@@ -3937,6 +4349,56 @@ export class HexaSceneEngine {
     }
     this.savedClassicBoard = undefined;
     this.loadLevel(this.level + 1);
+  }
+
+  public playSpecificLevel(targetLevel: number): void {
+    const safeLevel = Math.max(1, Math.floor(targetLevel));
+    if (!Number.isFinite(safeLevel)) return;
+    this.audio.unlock();
+    this.mode = 'classic';
+    this.challengeSeed = null;
+    this.challengeTargetScore = null;
+    this.savedClassicBoard = undefined;
+    this.screen = 'playing';
+    this.resetBoardRotation();
+    this.loadLevel(safeLevel);
+    if (!this.reducedMotion) {
+      this.playIntroT = 0.85;
+      this.feverPulse = Math.max(this.feverPulse, 0.7);
+      const theme = THEMES[this.themeId];
+      this.spawnShockwave(0, BASE_SURFACE_Y + 0.2, 0, '#ffd021', 5.8);
+      this.spawnShockwave(0, BASE_SURFACE_Y + 0.14, 0, theme.hudAccent, 4.6);
+    }
+    this.audio.playClearChord(2);
+    this.audio.vibrate([10, 14]);
+    this.emitHud(true);
+  }
+
+  public unlockAllForTester(): void {
+    this.unlockedThemes = [...THEME_ORDER];
+    this.unlockedSkins = [...SKIN_ORDER];
+    this.unlockedBeltFinishes = [...BELT_FINISH_ORDER];
+    this.boosterInventory = {
+      hammer: Math.max(15, this.boosterInventory.hammer),
+      shuffle: Math.max(15, this.boosterInventory.shuffle),
+      undo: Math.max(15, this.boosterInventory.undo),
+    };
+    this.coins = Math.max(5000, this.coins);
+    this.saveProgress();
+    this.emitHud(true);
+  }
+
+  public grantTesterBoosters(amount = 5): void {
+    const safe = Math.max(1, Math.min(50, Math.floor(amount)));
+    this.boosterInventory = {
+      hammer: Math.min(99, this.boosterInventory.hammer + safe),
+      shuffle: Math.min(99, this.boosterInventory.shuffle + safe),
+      undo: Math.min(99, this.boosterInventory.undo + safe),
+    };
+    this.audio.unlock();
+    this.audio.playClearChord(2);
+    this.saveProgress();
+    this.emitHud(true);
   }
 
   public restartLevel(): void {
@@ -4456,6 +4918,19 @@ export class HexaSceneEngine {
     }
 
     // 1. Conveyor pressure timer (pauses cleanly on Home, Multiplayer, dragging, resolving, or player-paused)
+    const surgeThreshold = this.levelConfig.beltSurgeAtPct ?? 0;
+    const progressRatio = this.clearedTiles / Math.max(1, this.levelConfig.targetQuota);
+    const beltSurgeActive =
+      !this.mpActive &&
+      this.mode === 'classic' &&
+      surgeThreshold > 0 &&
+      progressRatio >= surgeThreshold;
+    if (beltSurgeActive && !this.beltSurgeAnnounced && this.phase === 'playing') {
+      this.beltSurgeAnnounced = true;
+      this.audio.playPickup();
+      this.emitWorldPopup(0, BASE_SURFACE_Y + 1.4, 0.8, 'BELT SURGE 1.45×', '#ff9f1c', true);
+    }
+
     if (
       !this.mpActive &&
       this.screen === 'playing' &&
@@ -4465,7 +4940,8 @@ export class HexaSceneEngine {
       this.draggingBayIndex === null
     ) {
       const feverSlowFactor = this.feverRemainingMs > 0 ? 0.65 : 1;
-      this.conveyorTimerMs += dt * 1000 * feverSlowFactor;
+      const surgeFactor = beltSurgeActive ? 1.45 : 1;
+      this.conveyorTimerMs += dt * 1000 * feverSlowFactor * surgeFactor;
       if (this.conveyorTimerMs >= this.levelConfig.conveyorIntervalMs) {
         this.cycleConveyorTick();
       }
@@ -4476,16 +4952,16 @@ export class HexaSceneEngine {
       this.timerFillMesh.scale.x = Math.max(0.001, 1 - progress);
       if (this.beltPaused) {
         this.timerFillMat.color.set('#5fa8d3');
-      } else if (progress > 0.78) {
+      } else if (progress > 0.78 || beltSurgeActive) {
         this.timerFillMat.color.set('#e05a47');
       } else {
         this.timerFillMat.color.set(THEMES[this.themeId].hudAccent);
       }
     }
 
-    // Smooth belt texture scroll & rollers (plus gentle alive idle chevron flow!)
+    // Smooth belt texture scroll & rollers (visibly faster during Belt Surge!)
     if (!this.beltPaused && !this.reducedMotion && this.screen === 'playing') {
-      this.conveyorTargetOffset += dt * 0.22;
+      this.conveyorTargetOffset += dt * (beltSurgeActive ? 0.58 : 0.22);
     }
     const prevOffset = this.conveyorBeltOffset;
     this.conveyorBeltOffset = THREE.MathUtils.damp(
@@ -4586,7 +5062,13 @@ export class HexaSceneEngine {
     this.highlightGlowMat.opacity = glowPulse;
     this.conveyorLedMat.emissiveIntensity =
       0.78 + Math.sin(nowMs * 0.005) * 0.28 + this.feverPulse * 1.4;
+    const nowSec = nowMs * 0.001;
+    let cellSeedIdx = 0;
     this.cells.forEach((cv) => {
+      cellSeedIdx += 1;
+      if (this.obstacleLib && cv.obstacles) {
+        this.obstacleLib.animate(cv.obstacles, nowSec, this.camera.quaternion, cellSeedIdx * 0.85);
+      }
       if (Math.abs(cv.bounceOffset) > 0.0005 || Math.abs(cv.bounceVel) > 0.0005) {
         const k = 280;
         cv.bounceVel = (cv.bounceVel - cv.bounceOffset * k * dt) * Math.exp(-12 * dt);
@@ -4602,8 +5084,12 @@ export class HexaSceneEngine {
       } else if (cv.socketGroup.scale.y !== 1) {
         cv.socketGroup.scale.set(1, 1, 1);
       }
-      // Subtle highlight pulse in hammer mode
-      if (this.hammerMode && cv.data.iceHp === 0 && cv.data.stack.length > 0 && cv.data.key !== this.hoveredCellKey) {
+      // Subtle highlight pulse in hammer mode on any smashable stack OR active obstacle
+      if (
+        this.hammerMode &&
+        (cv.data.stack.length > 0 || this.hasActiveObstacle(cv)) &&
+        cv.data.key !== this.hoveredCellKey
+      ) {
         cv.highlightMesh.visible = true;
         cv.highlightGlowMesh.visible = true;
       } else if (this.hammerMode && cv.data.key !== this.hoveredCellKey) {
@@ -4877,6 +5363,7 @@ export class HexaSceneEngine {
 
     this.clearBoardVisuals();
     this.clearEnvProps();
+    this.obstacleLib?.dispose();
     this.textures?.dispose();
     this.envRT?.dispose();
     this.tileGeo?.dispose();

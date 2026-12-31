@@ -38,6 +38,9 @@ interface DailyModalProps {
   onClaimDailyReward: () => void;
   onBuyStreakFreeze: () => void;
   onClaimAchievement: (id: AchievementId) => void;
+  adBonusAvailable?: boolean;
+  adBonusBusy?: boolean;
+  onClaimAdBonus?: () => void;
   onClose: () => void;
 }
 
@@ -85,6 +88,9 @@ export const DailyModal: React.FC<DailyModalProps> = ({
   onClaimDailyReward,
   onBuyStreakFreeze,
   onClaimAchievement,
+  adBonusAvailable = false,
+  adBonusBusy = false,
+  onClaimAdBonus,
   onClose,
 }) => {
   useEffect(() => {
@@ -278,6 +284,25 @@ export const DailyModal: React.FC<DailyModalProps> = ({
             <Gift size={18} strokeWidth={2.5} />
             <span>Claim +{nextReward}</span>
             <Coins size={15} />
+          </button>
+        )}
+
+        {adBonusAvailable && onClaimAdBonus && (
+          <button
+            type="button"
+            disabled={adBonusBusy}
+            onClick={onClaimAdBonus}
+            aria-label="Watch ad for 50 bonus coins"
+            className="btn-tactile btn-shine w-full h-11 rounded-2xl font-extrabold text-xs tabular-nums flex items-center justify-center gap-1.5 text-white disabled:opacity-50"
+            style={
+              {
+                background: 'linear-gradient(180deg, #b073ff 0%, #732ce8 100%)',
+                '--btn-edge': '#4612a3',
+              } as React.CSSProperties
+            }
+          >
+            <Play size={14} fill="currentColor" />
+            <span>{adBonusBusy ? 'Loading ad…' : 'Watch Ad · +50 Bonus Coins'}</span>
           </button>
         )}
       </section>

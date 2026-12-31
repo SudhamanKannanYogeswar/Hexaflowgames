@@ -31,9 +31,28 @@ export function generateLevelConfig(level: number): LevelConfig {
   else if (safeLevel <= 5) colorCount = 5;
   else colorCount = 6;
 
-  // Hybrid-casual sawtooth pacing: target ~45–70s per level (never 120–130 tile slogs!)
-  // Relief levels stay brisk; every 5th level is an exciting Hard Level spike (~60–65 tiles max).
+  // 100-level World Era modifiers unlock new elements across 10 Realms + infinite Ascension Leagues:
+  // W1 (1–100): Classic | W2 (101–200): Dual Ice | W3 (201–300): Blitz Surge
+  // W4 (301–400): Wild Rush | W5 (401–500): Vault Core | W6 (501–600): Prism Frenzy
+  // W7 (601–700): Heavy Lock | W8 (701–800): Overdrive Belt | W9 (801–900): Quad Quota
+  // W10 (901–1000): Grand Gauntlet | W11+ (1001+): Infinite Ascension Leagues
+  const worldTier = Math.floor((safeLevel - 1) / 100);
+  const ascensionTier = Math.max(0, worldTier - 9);
+  const isDualIceOrHigher = worldTier >= 1;
+  const isBlitzOrHigher = worldTier >= 2;
+  const isVaultOrHigher = worldTier >= 4;
+  const isPrismOrHigher = worldTier >= 5;
+  const isHeavyLockOrHigher = worldTier >= 6;
+  const isOverdriveOrHigher = worldTier >= 7;
+  const isQuadQuotaOrHigher = worldTier >= 8;
+  const isGauntletOrHigher = worldTier >= 9;
+
+  // Hybrid-casual sawtooth pacing: relief levels stay brisk; every 5th level is Hard;
+  // L50/150/etc. are Mini-Bosses and L100/200/etc. are World Gate Bosses!
   const isHardMilestone = safeLevel >= 5 && safeLevel % 5 === 0;
+  const isMiniBoss = safeLevel >= 50 && safeLevel % 50 === 0 && safeLevel % 100 !== 0;
+  const isWorldBoss = safeLevel >= 100 && safeLevel % 100 === 0;
+  const isBossLevel = isMiniBoss || isWorldBoss;
   const isReliefLevel = safeLevel >= 6 && safeLevel % 5 === 1;
   const colorTargets: Array<{ color: number; target: number }> = [];
   let targetQuota = 20;
@@ -43,13 +62,28 @@ export function generateLevelConfig(level: number): LevelConfig {
   } else if (safeLevel === 2) {
     targetQuota = 24;
   } else {
-    const targetColorCount = safeLevel <= 5 ? 2 : isHardMilestone ? 3 : 2;
-    const baseRamp = Math.min(22, 10 + Math.floor(safeLevel / 4) * 2);
-    const perColorBase = isHardMilestone
-      ? Math.min(22, baseRamp + 2)
-      : isReliefLevel
-        ? Math.max(12, baseRamp - 3)
-        : baseRamp;
+    const targetColorCount =
+      safeLevel <= 5
+        ? 2
+        : isQuadQuotaOrHigher && (isHardMilestone || isBossLevel)
+          ? 4
+          : isHardMilestone || isBossLevel
+            ? 3
+            : isBlitzOrHigher && !isReliefLevel
+              ? 3
+              : 2;
+    const eraBaseBoost = Math.min(8, worldTier);
+    const withinWorldStep = Math.floor(((safeLevel - 1) % 100) / 25) * 2;
+    const baseRamp = Math.min(28, 10 + Math.floor(safeLevel / 5) * 2 + eraBaseBoost + (worldTier === 0 ? Math.floor(withinWorldStep * 0.5) : 0));
+    const perColorBase = isWorldBoss
+      ? Math.min(34, baseRamp + 6)
+      : isMiniBoss
+        ? Math.min(31, baseRamp + 4)
+        : isHardMilestone
+          ? Math.min(28, baseRamp + 2)
+          : isReliefLevel
+            ? Math.max(12, baseRamp - 3)
+            : baseRamp;
 
     const chosen: number[] = [];
     const pool = Array.from({ length: colorCount }, (_, i) => i);
@@ -64,16 +98,41 @@ export function generateLevelConfig(level: number): LevelConfig {
 
     let sum = 0;
     chosen.forEach((c, idx) => {
-      const bonus = isHardMilestone && idx === 0 ? 4 : idx === 0 && safeLevel % 2 === 0 ? 2 : 0;
+      const bonus = isWorldBoss && idx < 2 ? 4 : isHardMilestone && idx === 0 ? 4 : idx === 0 && safeLevel % 2 === 0 ? 2 : 0;
       const amt = perColorBase + bonus;
       colorTargets.push({ color: c, target: amt });
       sum += amt;
     });
-    targetQuota = Math.min(isHardMilestone ? 68 : 54, sum);
+    const ascCapBonus = Math.min(20, ascensionTier * 4);
+    const bossCapBonus = isWorldBoss ? 20 : isMiniBoss ? 10 : 0;
+    const hardCap = (isGauntletOrHigher ? 88 : isVaultOrHigher ? 76 : 64) + withinWorldStep + ascCapBonus + bossCapBonus;
+    const normalCap = (isGauntletOrHigher ? 72 : isVaultOrHigher ? 62 : 52) + Math.floor(withinWorldStep * 0.7) + Math.floor(ascCapBonus * 0.7);
+    targetQuota = Math.min(isHardMilestone || isBossLevel ? hardCap : normalCap, sum);
   }
 
-  // Snappier arcade rhythm to maintain flow state without feeling frantic
-  const conveyorIntervalMs = Math.max(5000, 9500 - (safeLevel - 1) * 380);
+  // Snappier arcade rhythm to maintain flow state; Bosses tighten belt pace noticeably
+  const speedFloor =
+    ascensionTier >= 1
+      ? Math.max(3200, 3500 - ascensionTier * 80)
+      : isOverdriveOrHigher
+        ? 3550
+        : isPrismOrHigher
+          ? 3900
+          : isBlitzOrHigher
+            ? 4200
+            : 5000;
+  const blitzOffset = isOverdriveOrHigher
+    ? 1250
+    : isPrismOrHigher
+      ? 900
+      : isBlitzOrHigher
+        ? 600
+        : 0;
+  const bossSpeedCut = isWorldBoss ? 480 : isMiniBoss ? 320 : 0;
+  const conveyorIntervalMs = Math.max(
+    Math.max(3000, speedFloor - bossSpeedCut),
+    9500 - (safeLevel - 1) * 380 - blitzOffset - bossSpeedCut
+  );
 
   const center = { q: 0, r: 0 };
   const byDist = [...coords].sort((a, b) => hexDistance(a, center) - hexDistance(b, center));
@@ -82,25 +141,48 @@ export function generateLevelConfig(level: number): LevelConfig {
   const iceKeySet = new Set<string>();
 
   if (safeLevel >= 3) {
+    const eraIceBonus = isHeavyLockOrHigher ? 3 : isVaultOrHigher ? 2 : isDualIceOrHigher ? 1 : 0;
+    const bossIceBonus = isWorldBoss ? 2 : isMiniBoss ? 1 : 0;
+    const maxIceCap = (isHeavyLockOrHigher ? 8 : isVaultOrHigher ? 7 : isDualIceOrHigher ? 6 : 5) + (isBossLevel ? 1 : 0);
     const desiredIce =
       safeLevel === 3
         ? 1
         : safeLevel <= 5
           ? 2
-          : isHardMilestone
-            ? Math.min(5, 3 + Math.floor(safeLevel / 10))
+          : isHardMilestone || isBossLevel
+            ? Math.min(maxIceCap, 3 + Math.floor(safeLevel / 10) + eraIceBonus + bossIceBonus)
             : isReliefLevel
-              ? 1
-              : Math.min(4, 2 + Math.floor((safeLevel - 6) / 6));
+              ? 1 + (isDualIceOrHigher ? 1 : 0)
+              : Math.min(maxIceCap - 1, 2 + Math.floor((safeLevel - 6) / 6) + eraIceBonus);
 
-    const candidates = coords.filter((c) => hexDistance(c, center) >= 2);
+    const candidates = coords.filter((c) => hexDistance(c, center) >= (isVaultOrHigher || isWorldBoss ? 1 : 2));
     for (let i = candidates.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
     }
     for (let i = 0; i < Math.min(desiredIce, candidates.length); i++) {
       const c = candidates[i];
-      const hp = isHardMilestone && i === 0 ? 2 : 1;
+      // Heavy Lock (L601+) introduces 4 HP reinforced shields; Bosses add +1 armor HP on lead locks!
+      const baseHp = isHeavyLockOrHigher
+        ? isHardMilestone && i < 2
+          ? Math.min(5, 4 + Math.floor(ascensionTier / 3))
+          : i < 3
+            ? 3
+            : 2
+        : isVaultOrHigher
+          ? isHardMilestone && i < 2
+            ? 3
+            : 2
+          : isDualIceOrHigher
+            ? isHardMilestone && i === 0
+              ? 3
+              : i < 2
+                ? 2
+                : 1
+            : isHardMilestone && i === 0
+              ? 2
+              : 1;
+      const hp = isBossLevel && i === 0 ? Math.min(5, baseHp + 1) : baseHp;
       iceCells.push({ q: c.q, r: c.r, hp });
       iceKeySet.add(hexKey(c.q, c.r));
     }
@@ -151,6 +233,140 @@ export function generateLevelConfig(level: number): LevelConfig {
     }
   }
 
+  // Real per-World blocker & distraction schedule so each 100-level World introduces a new 3D Candy Crush–style obstacle:
+  const frostPulseEveryMoves =
+    ascensionTier >= 1
+      ? 7
+      : worldTier >= 7
+        ? 8
+        : worldTier >= 5
+          ? 10
+          : worldTier >= 2
+            ? 12
+            : worldTier >= 1
+              ? 14
+              : 0;
+  const beltSurgeAtPct = worldTier >= 2 ? 0.65 : 0;
+  const coreVaultLocks = worldTier >= 4;
+  const tallStacks = worldTier >= 3;
+
+  // Track occupied static-blocker cells so obstacles never stack unfairly on the same slot
+  const blockedKeys = new Set<string>(iceKeySet);
+  const starterKeySet = new Set<string>(starterStacks.map((s) => hexKey(s.q, s.r)));
+
+  const pickOpenForBlocker = (minDist: number, maxCount: number): Array<{ q: number; r: number }> => {
+    const pool = coords.filter((c) => {
+      const k = hexKey(c.q, c.r);
+      return hexDistance(c, center) >= minDist && !blockedKeys.has(k) && !starterKeySet.has(k);
+    });
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const chosen = pool.slice(0, Math.min(maxCount, Math.max(0, pool.length - 4)));
+    chosen.forEach((c) => blockedKeys.add(hexKey(c.q, c.r)));
+    return chosen;
+  };
+
+  // W1 (L6+): Candy Jelly / Frosting Floor underneath open hexes (1 layer in W1, 2 layers in W2+)
+  const frostingCells: Array<{ q: number; r: number; hp: number }> = [];
+  if (safeLevel >= 6) {
+    const jellyCount = isHardMilestone ? 4 : worldTier >= 1 ? 3 : 2;
+    const jellyPool = coords.filter((c) => !iceKeySet.has(hexKey(c.q, c.r)));
+    for (let i = jellyPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [jellyPool[i], jellyPool[j]] = [jellyPool[j], jellyPool[i]];
+    }
+    for (let i = 0; i < Math.min(jellyCount, jellyPool.length); i++) {
+      const c = jellyPool[i];
+      frostingCells.push({ q: c.q, r: c.r, hp: worldTier >= 1 && (isHardMilestone || i === 0) ? 2 : 1 });
+    }
+  }
+
+  // W3 (L201+): Ticking Countdown Bomb orbs placed on starter stacks
+  const countdownCells: Array<{ q: number; r: number; moves: number }> = [];
+  if (worldTier >= 2 && starterStacks.length > 0) {
+    const cdCount = worldTier >= 9 ? 2 : 1;
+    const movesLimit = ascensionTier >= 1 ? 7 : worldTier >= 6 ? 8 : 9;
+    for (let i = 0; i < Math.min(cdCount, starterStacks.length); i++) {
+      const st = starterStacks[i];
+      countdownCells.push({ q: st.q, r: st.r, moves: movesLimit });
+    }
+  }
+
+  // W4 (L301+): Spreading Molten Chocolate Tar (oozes onto 1 empty adjacent cell every 3–4 moves)
+  const tarCells: Array<{ q: number; r: number; hp: number }> = [];
+  let tarSpreadEveryMoves = 0;
+  if (worldTier >= 3) {
+    const tarCount = worldTier >= 9 || isHardMilestone ? 2 : 1;
+    const chosenTar = pickOpenForBlocker(2, tarCount);
+    chosenTar.forEach((c) => tarCells.push({ q: c.q, r: c.r, hp: worldTier >= 6 ? 2 : 1 }));
+    if (tarCells.length > 0) {
+      tarSpreadEveryMoves = ascensionTier >= 1 ? 3 : isHardMilestone ? 3 : 4;
+    }
+  }
+
+  // W5 (L401+): Licorice Swirl Heavy Crates (armored 1–3 HP blocks cleared by adjacent matches/bombs)
+  const crateCells: Array<{ q: number; r: number; hp: number }> = [];
+  if (worldTier >= 4) {
+    const crateCount = worldTier >= 9 ? 3 : isHardMilestone ? 2 : 2;
+    const chosenCrates = pickOpenForBlocker(1, crateCount);
+    chosenCrates.forEach((c, idx) =>
+      crateCells.push({
+        q: c.q,
+        r: c.r,
+        hp: worldTier >= 9 && idx === 0 ? 3 : isHardMilestone ? 2 : 1,
+      })
+    );
+  }
+
+  // W6 (L501+): Cross-linked Satin Ribbon Locks strapping starter stacks down
+  const ribbonCells: Array<{ q: number; r: number; hp: number }> = [];
+  if (worldTier >= 5 && starterStacks.length >= 2) {
+    const ribCount = worldTier >= 9 ? 2 : 1;
+    for (let i = 1; i < Math.min(1 + ribCount, starterStacks.length); i++) {
+      const st = starterStacks[i];
+      ribbonCells.push({ q: st.q, r: st.r, hp: worldTier >= 7 || isHardMilestone ? 2 : 1 });
+    }
+  }
+
+  // W7 (L601+): Disguised Mystery `?` Crystal Shells hiding true color on starter stacks
+  const mysteryCells: Array<{ q: number; r: number }> = [];
+  if (worldTier >= 6 && starterStacks.length >= 3) {
+    const mystCount = worldTier >= 9 ? 3 : 2;
+    for (let i = 0; i < Math.min(mystCount, starterStacks.length); i++) {
+      const st = starterStacks[(i + 2) % starterStacks.length];
+      if (!countdownCells.some((c) => c.q === st.q && c.r === st.r)) {
+        mysteryCells.push({ q: st.q, r: st.r });
+      }
+    }
+  }
+
+  // W8 (L701+): Conveyor Portal vortex rings that teleport stacks every 4 moves
+  const portalCells: Array<{ q: number; r: number }> = [];
+  let portalEveryMoves = 0;
+  if (worldTier >= 7) {
+    const pPool = coords.filter((c) => !blockedKeys.has(hexKey(c.q, c.r)) && hexDistance(c, center) >= 1);
+    for (let i = 0; i < Math.min(2, pPool.length); i++) {
+      const idx = Math.floor((i * pPool.length) / 2);
+      portalCells.push({ q: pPool[idx].q, r: pPool[idx].r });
+    }
+    if (portalCells.length >= 2) {
+      portalEveryMoves = ascensionTier >= 1 ? 3 : 4;
+    }
+  }
+
+  // W9 (L801+): Rising Magma / Lava Floor crust sealing outer-ring cells periodically
+  const lavaCells: Array<{ q: number; r: number }> = [];
+  let lavaEveryMoves = 0;
+  if (worldTier >= 8) {
+    const chosenLava = pickOpenForBlocker(2, worldTier >= 9 ? 2 : 1);
+    chosenLava.forEach((c) => lavaCells.push({ q: c.q, r: c.r }));
+    if (lavaCells.length > 0) {
+      lavaEveryMoves = ascensionTier >= 1 ? 4 : 5;
+    }
+  }
+
   return {
     level: safeLevel,
     shape,
@@ -163,6 +379,21 @@ export function generateLevelConfig(level: number): LevelConfig {
     starterStacks,
     iceCells,
     seed,
+    frostPulseEveryMoves,
+    beltSurgeAtPct,
+    coreVaultLocks,
+    tallStacks,
+    frostingCells,
+    tarCells,
+    tarSpreadEveryMoves,
+    crateCells,
+    ribbonCells,
+    mysteryCells,
+    countdownCells,
+    portalCells,
+    portalEveryMoves,
+    lavaCells,
+    lavaEveryMoves,
   };
 }
 
@@ -200,13 +431,17 @@ export function generateConveyorStack(
   }
 
   // Occasional Wildcard / Bomb special stacks during ongoing play
+  // Wild Rush (L301+) & Prism Frenzy (L501+) dramatically boost Wildcard & Bomb cadence!
   if (!options?.highMatch && serial >= 3) {
+    const worldTier = Math.floor((config.level - 1) / 100);
+    const wildChance = worldTier >= 5 ? 0.165 : worldTier >= 3 ? 0.14 : 0.085;
+    const bombChance = worldTier >= 5 ? 0.095 : worldTier >= 3 ? 0.08 : 0.06;
     const specialRoll = rng();
-    if (config.level >= 2 && specialRoll < 0.085) {
+    if (config.level >= 2 && specialRoll < wildChance) {
       const wLen = rng() < 0.45 ? 2 : 3;
       return Array(wLen).fill(WILD_COLOR);
     }
-    if (config.level >= 4 && specialRoll >= 0.085 && specialRoll < 0.145) {
+    if (config.level >= 4 && specialRoll >= wildChance && specialRoll < wildChance + bombChance) {
       return [BOMB_COLOR];
     }
   }
@@ -258,7 +493,9 @@ export function generateConveyorStack(
     ? 3 + (rng() < 0.55 ? 1 : 0)
     : config.level <= 2
       ? 3 + (rng() < 0.4 ? 1 : 0)
-      : 2 + Math.floor(rng() * 3);
+      : config.tallStacks
+        ? 3 + Math.floor(rng() * 3) // Tall 3–5 tile stacks in Wild Sanctuary (L301+)
+        : 2 + Math.floor(rng() * 3);
 
   const singleChance = options?.highMatch
     ? 0.72
@@ -280,7 +517,9 @@ export function generateConveyorStack(
     bottomColor = (topColor + 1 + Math.floor(rng() * (config.colorCount - 1))) % config.colorCount;
   }
 
-  if (config.level >= 5 && stackSize === 4 && rng() < 0.2 && config.colorCount >= 3) {
+  const worldTier = Math.floor((config.level - 1) / 100);
+  const tripleMixChance = worldTier >= 5 ? 0.34 : worldTier >= 3 ? 0.28 : 0.2;
+  if (config.level >= 5 && stackSize === 4 && rng() < tripleMixChance && config.colorCount >= 3) {
     const midColor = (topColor + bottomColor + 1) % config.colorCount;
     return [bottomColor, midColor, topColor, topColor];
   }

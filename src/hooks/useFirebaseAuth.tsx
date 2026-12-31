@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  deleteUser,
   onAuthStateChanged,
   signInWithPopup,
   signOut,
@@ -16,6 +17,8 @@ export type AuthErrorCode =
   | 'network'
   | 'unavailable';
 
+export type DeleteAccountResult = 'deleted' | 'requires_recent_login' | 'error';
+
 interface FirebaseAuthContextValue {
   authReady: boolean;
   user: User | null;
@@ -23,6 +26,7 @@ interface FirebaseAuthContextValue {
   authError: AuthErrorCode;
   signInWithGoogle: () => Promise<User | null>;
   signOutUser: () => Promise<void>;
+  deleteAccountUser: () => Promise<DeleteAccountResult>;
   clearAuthError: () => void;
 }
 
@@ -33,6 +37,7 @@ const FirebaseAuthContext = createContext<FirebaseAuthContextValue>({
   authError: 'none',
   signInWithGoogle: async () => null,
   signOutUser: async () => {},
+  deleteAccountUser: async () => 'deleted',
   clearAuthError: () => {},
 });
 
@@ -121,6 +126,31 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, []);
 
+  const deleteAccountUser = useCallback(async (): Promise<DeleteAccountResult> => {
+    const current = auth?.currentUser;
+    if (!current) {
+      return 'deleted';
+    }
+    setAuthBusy(true);
+    try {
+      await deleteUser(current);
+      setUser(null);
+      setAuthError('none');
+      return 'deleted';
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/requires-recent-login') {
+        return 'requires_recent_login';
+      }
+      return 'error';
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
   const clearAuthError = useCallback(() => setAuthError('none'), []);
 
   return (
@@ -132,6 +162,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         authError,
         signInWithGoogle,
         signOutUser,
+        deleteAccountUser,
         clearAuthError,
       }}
     >

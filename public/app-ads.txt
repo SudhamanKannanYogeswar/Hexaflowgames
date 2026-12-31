@@ -1,4 +1,2 @@
 # Hexa Flow app-ads.txt
-# Hexa Flow currently serves NO third-party ads.
-# If you later enable Google AdMob or another ad network, add your official publisher line below.
-# Contact: sudruk02@gmail.com
+google.com, pub-7279678697929131, DIRECT, f08c47fec0942fa0

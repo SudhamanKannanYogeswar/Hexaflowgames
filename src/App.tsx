@@ -11,6 +11,7 @@ import {
   Hash,
   Home,
   Layers,
+  Map as MapIcon,
   Palette,
   Pause,
   Play,
@@ -25,6 +26,7 @@ import {
   SlidersHorizontal,
   Snowflake,
   Sparkles,
+  Star,
   Trophy,
   Undo2,
   Volume2,
@@ -51,6 +53,7 @@ import { getSheetPalette } from './components/GameVisuals';
 import { HexaDuelModal } from './components/HexaDuelModal';
 import { HomeOverlay } from './components/HomeOverlay';
 import { HubModal } from './components/HubModal';
+import { LevelMapModal } from './components/LevelMapModal';
 import { ShopModal, type ShopModalTab } from './components/ShopModal';
 import { ThemePicker } from './components/ThemePicker';
 import { buildChallengeUrl } from './game/challengeLink';
@@ -58,7 +61,25 @@ import { submitGlobalScore, syncCloudSave } from './game/cloudSync';
 import { parseRoomCodeFromUrl } from './game/coinRushClient';
 import { parseDuelCodeFromUrl } from './game/hexaDuelClient';
 import { getTodayKey } from './game/daily';
+import {
+  initAds,
+  isDailyAdBonusClaimedToday,
+  isNativeAdAvailable,
+  markDailyAdBonusClaimedToday,
+  maybeShowInterstitialAfterLevel,
+  maybeShowInterstitialAfterMultiplayer,
+  showRewardedAd,
+  showRewardedInterstitial,
+} from './lib/adService';
 import { evaluateActiveEvent, sanitizeEventProgress } from './game/events';
+import {
+  getStoreReviewUrl,
+  isReviewPromptEligible,
+  loadReminderEnabled,
+  markReviewPromptAction,
+  recordLevelFunnelEvent,
+  saveReminderEnabled,
+} from './game/growthHooks';
 import { HexaSceneEngine } from './game/HexaSceneEngine';
 import { registerPlatformBridge } from './game/platformHooks';
 import { evaluateDailyQuests, sanitizeDailyQuests } from './game/quests';
@@ -88,6 +109,17 @@ import {
   type HudSnapshot,
   type ThemeId,
 } from './game/types';
+import { isTesterAdmin } from './lib/adminAccess';
+import {
+  computeLevelStars,
+  loadClaimedCheckpoints,
+  loadLevelStars,
+  loadMaxUnlockedLevel,
+  markCheckpointClaimed,
+  recordLevelStars,
+  saveMaxUnlockedLevel,
+  type CheckpointReward,
+} from './game/worldMap';
 import { useFirebaseAuth } from './hooks/useFirebaseAuth';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
@@ -179,11 +211,46 @@ function HexaFlowApp() {
   const [streakFreezes, setStreakFreezes] = useState<number>(() => loadStreakFreezeCount());
   const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
   const [profileOpen, setProfileOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [maxUnlockedLevel, setMaxUnlockedLevel] = useState<number>(() =>
+    loadMaxUnlockedLevel(1)
+  );
+  const [levelStars, setLevelStars] = useState<Record<number, number>>(() => loadLevelStars());
+  const [claimedCheckpoints, setClaimedCheckpoints] = useState<number[]>(() =>
+    loadClaimedCheckpoints()
+  );
+  const [adBusy, setAdBusy] = useState(false);
+  const [showBreakReminder, setShowBreakReminder] = useState(false);
+  const [reminderEnabled, setReminderEnabled] = useState<boolean>(() => loadReminderEnabled());
+  const [showReviewCard, setShowReviewCard] = useState(false);
+  const [doubledWinKey, setDoubledWinKey] = useState('');
+  const [rewardedSaveUsedKey, setRewardedSaveUsedKey] = useState('');
+  const [dailyAdBonusDone, setDailyAdBonusDone] = useState<boolean>(() =>
+    isDailyAdBonusClaimedToday()
+  );
+  const nativeAdsAvailable = isNativeAdAvailable();
   const lastWinKeyRef = useRef<string>('');
+  const lastFailKeyRef = useRef<string>('');
+  const lastStartLevelRef = useRef<number>(0);
+  const testerUnlockedRef = useRef<boolean>(false);
   const isOnline = useOnlineStatus();
   const { authReady, user } = useFirebaseAuth();
+  const isTester = isTesterAdmin(user);
   const activeThemeRef = useRef<ThemeId>(hud.activeTheme);
   activeThemeRef.current = hud.activeTheme;
+
+  // Initialize native AdMob top adaptive banner & preload interstitial/rewarded units
+  useEffect(() => {
+    void initAds();
+  }, []);
+
+  // Gentle, non-blocking well-being toast after 60 minutes of continuous play
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setShowBreakReminder(true);
+    }, 60 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -223,17 +290,68 @@ function HexaFlowApp() {
     if (meta) meta.setAttribute('content', themeCfg.background);
   }, [themeCfg.background]);
 
-  // Increment 5-Win Crown Chest once per Classic level clear
+  // Keep highest reached level unlocked even when replaying earlier levels
   useEffect(() => {
-    if (hud.phase === 'won' && hud.mode === 'classic') {
+    if (hud.level > maxUnlockedLevel) {
+      setMaxUnlockedLevel(saveMaxUnlockedLevel(hud.level));
+    }
+  }, [hud.level, maxUnlockedLevel]);
+
+  // Verified Tester / Admin super-user auto-unlock (only for verified sudruk02@gmail.com)
+  useEffect(() => {
+    if (!authReady) return;
+    if (isTester && !testerUnlockedRef.current && engineRef.current) {
+      testerUnlockedRef.current = true;
+      engineRef.current.unlockAllForTester();
+    } else if (!isTester) {
+      testerUnlockedRef.current = false;
+    }
+  }, [authReady, isTester]);
+
+  // Increment 5-Win Crown Chest, unlock next level, record stars, local funnel & review prompt
+  useEffect(() => {
+    if (hud.mode !== 'classic') return;
+    if (hud.screen === 'playing' && hud.phase === 'playing' && lastStartLevelRef.current !== hud.level) {
+      lastStartLevelRef.current = hud.level;
+      setShowReviewCard(false);
+      recordLevelFunnelEvent('start', hud.level);
+    }
+    if (hud.phase === 'won') {
       const winKey = `${hud.level}:${hud.score}`;
       if (lastWinKeyRef.current !== winKey) {
         lastWinKeyRef.current = winKey;
         const next = recordCrownChestWin();
         setCrownChestWins(next.wins);
+        const stars = computeLevelStars(hud.levelBestCombo, hud.score, hud.targetQuota);
+        setLevelStars(recordLevelStars(hud.level, stars));
+        const nextUnlocked = saveMaxUnlockedLevel(hud.level + 1);
+        setMaxUnlockedLevel(nextUnlocked);
+        recordLevelFunnelEvent('win', hud.level);
+        if (isReviewPromptEligible(hud.level, hud.winStreak, hud.level % 50 === 0)) {
+          setShowReviewCard(true);
+        }
+      }
+    } else if (hud.phase === 'lost') {
+      const failKey = `${hud.level}:${hud.score}`;
+      if (lastFailKeyRef.current !== failKey) {
+        lastFailKeyRef.current = failKey;
+        setShowReviewCard(false);
+        recordLevelFunnelEvent('fail', hud.level);
       }
     }
-  }, [hud.phase, hud.mode, hud.level, hud.score]);
+  }, [hud.screen, hud.phase, hud.mode, hud.level, hud.score, hud.levelBestCombo, hud.targetQuota, hud.winStreak]);
+
+  const handleToggleReminder = () => {
+    setReminderEnabled((prev) => {
+      const next = !prev;
+      saveReminderEnabled(next);
+      return next;
+    });
+  };
+
+  const handleDataDeleted = () => {
+    window.location.reload();
+  };
 
   const handleOpenChest = () => {
     if (crownChestWins < CROWN_CHEST_TARGET_WINS) return;
@@ -264,6 +382,42 @@ function HexaFlowApp() {
     }
   };
 
+  const handleRewardedDoubleCoins = async () => {
+    const key = `${hud.mode}:${hud.level}:${hud.score}`;
+    if (adBusy || doubledWinKey === key || hud.lastRewardCoins <= 0) return;
+    setAdBusy(true);
+    const earned = await showRewardedAd();
+    setAdBusy(false);
+    if (earned) {
+      engineRef.current?.awardCoins(hud.lastRewardCoins);
+      setDoubledWinKey(key);
+    }
+  };
+
+  const handleRewardedFreeSave = async () => {
+    const key = `${hud.mode}:${hud.level}:${hud.score}`;
+    if (adBusy || rewardedSaveUsedKey === key) return;
+    setAdBusy(true);
+    const earned = await showRewardedAd();
+    setAdBusy(false);
+    if (earned) {
+      setRewardedSaveUsedKey(key);
+      engineRef.current?.useSecondChance();
+    }
+  };
+
+  const handleDailyAdBonus = async () => {
+    if (adBusy || dailyAdBonusDone) return;
+    setAdBusy(true);
+    const earned = await showRewardedInterstitial();
+    setAdBusy(false);
+    if (earned) {
+      engineRef.current?.awardCoins(50);
+      markDailyAdBonusClaimedToday();
+      setDailyAdBonusDone(true);
+    }
+  };
+
   // Open Coin Rush or Hexa Duel lobby directly if user visits a ?room= or ?duel= invite link
   useEffect(() => {
     const roomCode = parseRoomCodeFromUrl();
@@ -286,7 +440,7 @@ function HexaFlowApp() {
     if (!authReady) return;
     registerPlatformBridge({
       submitScore: async (entry) => {
-        if (!user || !user.emailVerified) return;
+        if (!user || !user.emailVerified || isTesterAdmin(user)) return;
         await submitGlobalScore(entry, activeThemeRef.current);
         const snap = engineRef.current?.getSaveSnapshot();
         if (snap) {
@@ -496,6 +650,8 @@ function HexaFlowApp() {
           onOpenChest={handleOpenChest}
           profile={profile}
           onOpenProfile={() => setProfileOpen(true)}
+          onOpenMap={() => setMapOpen(true)}
+          isTester={isTester}
         />
       )}
 
@@ -691,23 +847,37 @@ function HexaFlowApp() {
               </div>
             </div>
 
-            {/* Clean bold Level label + compact optional ice count */}
+            {/* Clean bold Level label (tap to open Candy Crush / Duolingo level map) + compact optional ice count */}
             <div className="flex items-center gap-1.5 leading-none mt-0.5">
-              <span
-                className="text-[13px] font-extrabold tracking-tight"
-                style={{
-                  color: themeCfg.isDark ? '#f2f7ff' : themeCfg.hudText,
-                  textShadow: themeCfg.isDark
-                    ? '0 2px 6px rgba(0,0,0,0.75)'
-                    : '0 1.5px 0 rgba(255,255,255,0.9)',
-                }}
-              >
-                {hud.mode === 'daily'
-                  ? 'Daily'
-                  : hud.mode === 'challenge'
-                    ? `#${hud.challengeSeed ?? ''}`
-                    : `Level ${hud.level}`}
-              </span>
+              {hud.mode === 'classic' ? (
+                <button
+                  type="button"
+                  onClick={() => setMapOpen(true)}
+                  aria-label={`Level ${hud.level}. Tap to open level map`}
+                  className="flex items-center gap-1 text-[13px] font-extrabold tracking-tight hover:opacity-85 active:scale-95 transition-transform"
+                  style={{
+                    color: themeCfg.isDark ? '#f2f7ff' : themeCfg.hudText,
+                    textShadow: themeCfg.isDark
+                      ? '0 2px 6px rgba(0,0,0,0.75)'
+                      : '0 1.5px 0 rgba(255,255,255,0.9)',
+                  }}
+                >
+                  <span>Level {hud.level}</span>
+                  <MapIcon size={11} strokeWidth={2.8} />
+                </button>
+              ) : (
+                <span
+                  className="text-[13px] font-extrabold tracking-tight"
+                  style={{
+                    color: themeCfg.isDark ? '#f2f7ff' : themeCfg.hudText,
+                    textShadow: themeCfg.isDark
+                      ? '0 2px 6px rgba(0,0,0,0.75)'
+                      : '0 1.5px 0 rgba(255,255,255,0.9)',
+                  }}
+                >
+                  {hud.mode === 'daily' ? 'Daily' : `#${hud.challengeSeed ?? ''}`}
+                </span>
+              )}
               {hud.totalIceLeft > 0 && (
                 <span
                   className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums text-white"
@@ -1273,6 +1443,49 @@ function HexaFlowApp() {
                         </div>
                       </div>
                     )}
+
+                    {/* Win-Only Smart Store Review Prompt (never shown after a loss) */}
+                    {showReviewCard && hud.mode === 'classic' && (
+                      <div
+                        className="w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                        style={{
+                          background: 'linear-gradient(180deg, #fff9e6 0%, #fff0c2 100%)',
+                          border: '1.5px solid #f5c14d',
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Star size={16} className="shrink-0 text-amber-500" fill="#f59e0b" />
+                          <span className="text-[11px] font-extrabold text-amber-950 truncate">
+                            Enjoying Hexa Flow?
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markReviewPromptAction('later');
+                              setShowReviewCard(false);
+                            }}
+                            className="h-7 px-2 rounded-lg text-[10px] font-extrabold text-amber-900/80"
+                          >
+                            Later
+                          </button>
+                          <a
+                            href={getStoreReviewUrl()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => {
+                              markReviewPromptAction('rated');
+                              setShowReviewCard(false);
+                            }}
+                            className="h-7 px-2.5 rounded-lg flex items-center text-[10px] font-extrabold text-white"
+                            style={{ background: 'linear-gradient(180deg, #ffbe2b 0%, #e58308 100%)' }}
+                          >
+                            Rate ★
+                          </a>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })() : (() => {
@@ -1340,33 +1553,83 @@ function HexaFlowApp() {
                   </button>
                 )}
 
+                {won &&
+                  nativeAdsAvailable &&
+                  hud.lastRewardCoins > 0 &&
+                  doubledWinKey !== `${hud.mode}:${hud.level}:${hud.score}` && (
+                    <button
+                      type="button"
+                      disabled={adBusy}
+                      onClick={() => void handleRewardedDoubleCoins()}
+                      aria-label="Watch ad to double win coins"
+                      className="btn-tactile btn-shine flex-1 h-13 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-1.5 tabular-nums text-white disabled:opacity-50"
+                      style={
+                        {
+                          background: pal.goldBg,
+                          border: '2px solid #fff3c4',
+                          '--btn-edge': pal.goldEdge,
+                        } as React.CSSProperties
+                      }
+                    >
+                      <Play size={16} fill="currentColor" />
+                      <span>2× (+{hud.lastRewardCoins})</span>
+                    </button>
+                  )}
+
                 {!won && hud.canSecondChance && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.useSecondChance()}
-                    aria-label="Second chance"
-                    className="btn-tactile btn-shine flex-1 h-13 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-1.5 tabular-nums text-white"
-                    style={
-                      {
-                        background: pal.goldBg,
-                        '--btn-edge': pal.goldEdge,
-                      } as React.CSSProperties
-                    }
-                  >
-                    <Hammer size={17} strokeWidth={2.5} />
-                    <span>Save ({BOOSTER_COSTS.secondChance})</span>
-                  </button>
+                  <>
+                    {nativeAdsAvailable &&
+                      rewardedSaveUsedKey !== `${hud.mode}:${hud.level}:${hud.score}` && (
+                        <button
+                          type="button"
+                          disabled={adBusy}
+                          onClick={() => void handleRewardedFreeSave()}
+                          aria-label="Watch ad for free save"
+                          className="btn-tactile btn-shine flex-1 h-13 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-1.5 text-white disabled:opacity-50"
+                          style={
+                            {
+                              background: 'linear-gradient(180deg, #b073ff 0%, #732ce8 100%)',
+                              border: '2px solid #f0e6ff',
+                              '--btn-edge': '#4612a3',
+                            } as React.CSSProperties
+                          }
+                        >
+                          <Play size={15} fill="currentColor" />
+                          <span>Free Save</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.useSecondChance()}
+                      aria-label="Second chance"
+                      className="btn-tactile btn-shine flex-1 h-13 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-1.5 tabular-nums text-white"
+                      style={
+                        {
+                          background: pal.goldBg,
+                          '--btn-edge': pal.goldEdge,
+                        } as React.CSSProperties
+                      }
+                    >
+                      <Hammer size={17} strokeWidth={2.5} />
+                      <span>Save ({BOOSTER_COSTS.secondChance})</span>
+                    </button>
+                  </>
                 )}
 
                 <button
                   type="button"
-                  onClick={() =>
-                    won
-                      ? hud.mode !== 'classic'
-                        ? engineRef.current?.returnToClassic()
-                        : engineRef.current?.nextLevel()
-                      : engineRef.current?.restartLevel()
-                  }
+                  onClick={() => {
+                    if (won) {
+                      void maybeShowInterstitialAfterLevel(hud.level);
+                      if (hud.mode !== 'classic') {
+                        engineRef.current?.returnToClassic();
+                      } else {
+                        engineRef.current?.nextLevel();
+                      }
+                    } else {
+                      engineRef.current?.restartLevel();
+                    }
+                  }}
                   className="btn-tactile btn-shine flex-1 h-13 rounded-2xl font-extrabold text-base flex items-center justify-center gap-2 text-white"
                   style={
                     {
@@ -1425,6 +1688,9 @@ function HexaFlowApp() {
         }}
         onBuyStreakFreeze={handleBuyStreakFreeze}
         onClaimAchievement={(id) => engineRef.current?.claimAchievement(id)}
+        adBonusAvailable={nativeAdsAvailable && !dailyAdBonusDone && !hud.dailyClaimAvailable}
+        adBonusBusy={adBusy}
+        onClaimAdBonus={() => void handleDailyAdBonus()}
         onClose={() => setDailyOpen(false)}
       />
 
@@ -1492,6 +1758,7 @@ function HexaFlowApp() {
         onClose={() => {
           setMultiOpen(false);
           setInitialRoomCode(null);
+          void maybeShowInterstitialAfterMultiplayer();
         }}
       />
 
@@ -1519,6 +1786,7 @@ function HexaFlowApp() {
         onClose={() => {
           setMultiOpen(false);
           setInitialDuelCode(null);
+          void maybeShowInterstitialAfterMultiplayer();
         }}
       />
 
@@ -1536,6 +1804,7 @@ function HexaFlowApp() {
         soundEnabled={hud.soundEnabled}
         hapticStrength={hud.hapticStrength}
         emblemsEnabled={hud.emblemsEnabled}
+        reminderEnabled={reminderEnabled}
         leaderboard={hud.leaderboard}
         activeTheme={hud.activeTheme}
         dailyDateKey={hud.dailyDateKey}
@@ -1544,9 +1813,11 @@ function HexaFlowApp() {
         onToggleSound={() => engineRef.current?.toggleSound()}
         onSetHapticStrength={(s) => engineRef.current?.setHapticStrength(s)}
         onToggleEmblems={() => engineRef.current?.toggleEmblems()}
+        onToggleReminder={handleToggleReminder}
         onResetRotation={() => engineRef.current?.resetBoardRotation()}
         onShareBest={handleShareBest}
         onSyncCloud={handleSyncCloud}
+        onDataDeleted={handleDataDeleted}
         onClose={() => setHubOpen(false)}
       />
 
@@ -1583,11 +1854,74 @@ function HexaFlowApp() {
         winStreak={hud.winStreak}
         dailyStreak={hud.dailyStreak}
         streakFreezes={streakFreezes}
+        dailyDateKey={hud.dailyDateKey}
         themeCfg={themeCfg}
+        isTester={isTester}
         onSaveProfile={(next) => setProfile(savePlayerProfile(next))}
         onSyncCloud={handleSyncCloud}
+        onDataDeleted={handleDataDeleted}
         onClose={() => setProfileOpen(false)}
       />
+
+      {/* Candy Crush / Duolingo Winding World Level Map */}
+      <LevelMapModal
+        open={mapOpen}
+        currentLevel={hud.level}
+        maxUnlockedLevel={maxUnlockedLevel}
+        coins={hud.coins}
+        levelStars={levelStars}
+        claimedCheckpoints={claimedCheckpoints}
+        profile={profile}
+        isTester={isTester}
+        onPlayLevel={(lvl) => {
+          setMapOpen(false);
+          engineRef.current?.playSpecificLevel(lvl);
+        }}
+        onClaimCheckpoint={(reward: CheckpointReward) => {
+          engineRef.current?.claimCrownChestReward(
+            reward.coins,
+            reward.booster,
+            reward.boosterCount
+          );
+          setClaimedCheckpoints(markCheckpointClaimed(reward.level));
+        }}
+        onOpenShop={() => {
+          setMapOpen(false);
+          setShopTab(hud.dailySpinAvailable ? 'spin' : 'themes');
+          setShopOpen(true);
+        }}
+        onTesterAddCoins={() => {
+          if (isTester) engineRef.current?.awardCoins(500);
+        }}
+        onTesterAddBoosters={() => {
+          if (isTester) engineRef.current?.grantTesterBoosters(5);
+        }}
+        onClose={() => setMapOpen(false)}
+      />
+
+      {showBreakReminder && (
+        <div
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[340px] w-[calc(100%-28px)] px-4 py-3 rounded-2xl flex items-center justify-between gap-3 text-white shadow-xl"
+          style={{
+            background: 'rgba(10, 24, 54, 0.94)',
+            border: '2px solid #ffd021',
+          }}
+          role="status"
+          aria-live="polite"
+        >
+          <p className="text-xs font-bold leading-snug">
+            Great run! Your progress is auto-saved — stretch & grab water anytime.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowBreakReminder(false)}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-amber-950 shrink-0"
+            style={{ background: 'linear-gradient(180deg, #fff099 0%, #ffbe2b 100%)' }}
+          >
+            Got it
+          </button>
+        </div>
+      )}
     </main>
   );
 }
