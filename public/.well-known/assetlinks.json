@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.hexaflow.game",
+      "sha256_cert_fingerprints": [
+        "76:96:A9:15:23:CD:DC:FD:AA:5A:F1:94:6D:E1:A3:7F:B4:A2:7C:45:77:EE:07:50:62:72:C7:2E:7D:B8:26:04"
+      ]
+    }
+  }
+]
